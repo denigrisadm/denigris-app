@@ -42,11 +42,11 @@
     "ultimo_acesso": "2026-11-20T08:58:47"
   },
   "PAULO": {
-    "senha_hash": "f89678cc6765848121941f97f563647a0fe77cc7947842dbddb67ba8bacf3c21",
+    "senha_hash": "pbkdf2$210000$7259f26a1c81d27623a7cca2a990dec2$69788924a92c9ff8e2e91aaf82d9cdeed4a31989aa8259abecbf74443541233a",
     "perfil": "vendedor",
     "nome": "Paulo Cesar Lameu",
     "consultor_key": "PAULO CESAR LAMEU",
-    "ultimo_acesso": "2026-08-31T11:48:35"
+    "ultimo_acesso": "2026-12-03T16:25:56"
   },
   "ROSANGELA": {
     "senha_hash": "pbkdf2$210000$4ee10058664dab50d60498420406c1fc$3f207d44eb9285b8ff1d98ca3fc03813d8a2bc56625b31df57643b852ed44334",
