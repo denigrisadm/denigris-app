@@ -4,7 +4,7 @@
     "perfil": "gestor",
     "nome": "Administrador",
     "consultor_key": "ADMIN",
-    "ultimo_acesso": "2026-10-30T13:54:52"
+    "ultimo_acesso": "2026-12-08T09:00:26"
   },
   "CARLOS": {
     "senha_hash": "pbkdf2$210000$f7bca69745bce669b1df207eed5ff1a2$b00073eebb0cbdaae4a4b4dd42cb313cf683431a58a84adb0f48bc68c92cad0e",
@@ -47,13 +47,6 @@
     "nome": "Paulo Cesar Lameu",
     "consultor_key": "PAULO CESAR LAMEU",
     "ultimo_acesso": "2026-12-03T16:25:56"
-  },
-  "ROSANGELA": {
-    "senha_hash": "pbkdf2$210000$4ee10058664dab50d60498420406c1fc$3f207d44eb9285b8ff1d98ca3fc03813d8a2bc56625b31df57643b852ed44334",
-    "perfil": "vendedor",
-    "nome": "Rosangela Caetano",
-    "consultor_key": "ROSANGELA CAETANO",
-    "ultimo_acesso": "2026-10-30T13:24:35"
   },
   "SUZAN": {
     "senha_hash": "pbkdf2$210000$eaecf4aa36787222ae5e0be1b7d36bfc$44090d2a5e7ae5ba38c83e94fb3fafdc3e1a4affeb44e59652ddfd369e3eb86a",
