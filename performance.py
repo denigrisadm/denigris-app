@@ -164,6 +164,12 @@ def carregar_cfg(ctx):
                 cfg[k].setdefault(kk, vv)
         cfg.setdefault(k, v)
     cfg.setdefault("frase", FRASE_PADRAO)
+    # Migração: metas antigas (6 vendas / 3 prospecção) → acordo atual 3 vendas, 48 check-ins, 1 cota, prospecção informativa
+    me = cfg.get("metas_equipe", {}).get(EQUIPE_APP)
+    if me in ({"vendas": 6, "visitas": 48, "consorcio": 1, "prospeccao": 3}, {"vendas": 3, "visitas": 48, "consorcio": 1, "prospeccao": 3}):
+        cfg["metas_equipe"][EQUIPE_APP] = dict(pe.DEFAULT_CFG["metas_equipe"][EQUIPE_APP])
+    if cfg.get("metas_padrao") == {"vendas": 3, "visitas": 48, "consorcio": 1, "prospeccao": 3}:
+        cfg["metas_padrao"] = dict(pe.DEFAULT_CFG["metas_padrao"])
     vend = cfg["vendedores"]
     for nome_exib, chave in ctx["lista_vendedores"]():
         chave = pe.norm(chave)
@@ -365,10 +371,20 @@ def _acessos(ctx):
     return out
 
 
+def _chave_app(ctx, chave):
+    """Chave do cadastro (sem pontuação) → nome exato usado na Área/Carteira do app (ex.: 'SIMONE A. TAUBER LIVIDATTI')."""
+    mapa = st.session_state.get("_perf_chaves_app")
+    if mapa is None:
+        mapa = {pe.norm(k): k for _, k in ctx["lista_vendedores"]()}
+        st.session_state["_perf_chaves_app"] = mapa
+    return mapa.get(chave, chave)
+
+
 def _mercado_caminhao(ctx, chave, per, visitados, ini_per=None):
     df_emp, df_area, df_cart = ctx["df_emp"], ctx["df_area"], ctx["df_cart"]
     if df_emp is None or df_area is None:
         return None
+    chave = _chave_app(ctx, chave)
     munic, cep_r = ctx["get_munic_area"](chave, df_area)
     area = ctx["emp_da_area"](df_emp, munic, cep_r, consultor=chave)
     if df_cart is not None:
@@ -504,12 +520,13 @@ def fechamento_automatico(ctx, cfg):
     if hoje < primeiro_dia_util(per + 1):
         return None
     snap = ler_fechamento(per)
-    if snap is not None and snap.get("status") == "final":
+    formato_antigo = snap is not None and any("mensal" not in r for r in snap.get("res", {}).values())
+    if snap is not None and snap.get("status") == "final" and not formato_antigo:
         return {"per": per, "status": "final", "novo": False}
     calc, fontes, meta = calcular_tudo(ctx, cfg, per)
     faltando = [f"{n} ({d})" for n, ok, d in prontidao(per, fontes, meta) if not ok]
     status = "final" if not faltando else "preliminar"
-    if snap is None or status == "final" or snap.get("faltando") != faltando:
+    if snap is None or formato_antigo or status == "final" or snap.get("faltando") != faltando:
         ok, err = salvar_fechamento(ctx, per, calc, status, faltando)
         return {"per": per, "status": status, "faltando": faltando, "novo": True, "erro": "" if ok else err}
     return {"per": per, "status": snap.get("status"), "faltando": faltando, "novo": False}
@@ -714,6 +731,8 @@ def render(ctx):
     equipe = EQUIPE_APP
 
     snap = ler_fechamento(per) if ini_per == per else None
+    if snap is not None and any("mensal" not in r for r in snap.get("res", {}).values()):
+        snap = None          # fechamento salvo no formato antigo: mostra ao vivo
     if snap is not None and not st.session_state.get(f"perf_live_{per}"):
         res = snap["res"]
         calc_info, fontes, meta = {"erros": [], "sem_vinculo": {}, "sem_vendas": ()}, None, None
