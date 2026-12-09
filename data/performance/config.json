@@ -1,0 +1,188 @@
+{
+  "pesos": {
+    "visitas": 50,
+    "prospeccao": 50,
+    "vendas": 70,
+    "consorcio": 30,
+    "esforco_na_nota": 50
+  },
+  "metas_padrao": {
+    "vendas": 3,
+    "visitas": 48,
+    "consorcio": 1,
+    "prospeccao": 3
+  },
+  "metas_equipe": {
+    "Caminhão": {
+      "vendas": 6,
+      "visitas": 48,
+      "consorcio": 1,
+      "prospeccao": 3
+    },
+    "Van": {
+      "vendas": 4,
+      "visitas": 56,
+      "consorcio": 1,
+      "prospeccao": 4
+    }
+  },
+  "equipes": {
+    "Caminhão": {
+      "gestor_nome": "Wagner Marcelino",
+      "gestor_email": ""
+    },
+    "Van": {
+      "gestor_nome": "Nina (Aparecida Barbato)",
+      "gestor_email": ""
+    }
+  },
+  "email": {
+    "cc": "",
+    "assunto": "Sua Performance — {mes}",
+    "remetente_nome": "Gestão Comercial De Nigris"
+  },
+  "fontes_google": {
+    "vendas": {
+      "id": "1JSMgwkWG_DYLDe8L4cUwv-B5LskEdp73_ZUodDAQGrU",
+      "aba": "FATURAMENTO"
+    },
+    "leads": {
+      "id": "1J4J0W0iZrG5uPYKwoQic8T-CRZmbfVRBHPxlj1-DlMk",
+      "aba": "BASE_LEADS"
+    }
+  },
+  "vendedores": {
+    "CARLOS ALBERTO FERREIRA": {
+      "nome": "Carlos Alberto Ferreira",
+      "equipe": "Caminhão",
+      "email": "carlos.alberto@denigris.com.br",
+      "ativo": true,
+      "metas": {},
+      "aliases": [
+        "CARLOS ALBERTO",
+        "CARLOS FERREIRA",
+        "CFERREIRA",
+        "CALBERTO"
+      ]
+    },
+    "EDUARDO GARBIM": {
+      "nome": "Eduardo Garbim",
+      "equipe": "Caminhão",
+      "email": "",
+      "ativo": true,
+      "metas": {},
+      "aliases": [
+        "EGARBIM"
+      ]
+    },
+    "FRANCISCO CARLOS DE ANDRADE": {
+      "nome": "Francisco Carlos De Andrade",
+      "equipe": "Caminhão",
+      "email": "",
+      "ativo": true,
+      "metas": {},
+      "aliases": [
+        "FRANCISCO ANDRADE",
+        "FRANCISCO DE ANDRADE",
+        "FANDRADE"
+      ]
+    },
+    "GLADSTON BARBOSA": {
+      "nome": "Gladston Barbosa",
+      "equipe": "Caminhão",
+      "email": "",
+      "ativo": true,
+      "metas": {},
+      "aliases": [
+        "GLADSTON DE ARAUJO",
+        "GLADSTON BRABOSA",
+        "GBARBOSA",
+        "GARAUJO"
+      ]
+    },
+    "JANAINA BROGLIO": {
+      "nome": "Janaina Broglio",
+      "equipe": "Caminhão",
+      "email": "",
+      "ativo": true,
+      "metas": {},
+      "aliases": [
+        "JBROGLIO"
+      ]
+    },
+    "LEONARDO CARNEIRO": {
+      "nome": "Leonardo Carneiro",
+      "equipe": "Caminhão",
+      "email": "",
+      "ativo": true,
+      "metas": {},
+      "aliases": [
+        "LEONARDO NETTO",
+        "LCARNEIRO"
+      ]
+    },
+    "PAULO CESAR LAMEU": {
+      "nome": "Paulo Cesar Lameu",
+      "equipe": "Caminhão",
+      "email": "",
+      "ativo": true,
+      "metas": {},
+      "aliases": [
+        "PAULO LAMEU",
+        "PLAMEU"
+      ]
+    },
+    "REGIANE INAMORATO": {
+      "nome": "Regiane Inamorato",
+      "equipe": "Caminhão",
+      "email": "",
+      "ativo": true,
+      "metas": {},
+      "aliases": [
+        "RINAMORATO"
+      ]
+    },
+    "ROSANGELA CAETANO": {
+      "nome": "Rosangela Caetano",
+      "equipe": "Caminhão",
+      "email": "",
+      "ativo": true,
+      "metas": {},
+      "aliases": [
+        "RCAETANO"
+      ]
+    },
+    "SIMONE A TAUBER LIVIDATTI": {
+      "nome": "Simone A. Tauber Lividatti",
+      "equipe": "Caminhão",
+      "email": "",
+      "ativo": true,
+      "metas": {},
+      "aliases": []
+    },
+    "SUZAN ODA": {
+      "nome": "Suzan Oda",
+      "equipe": "Caminhão",
+      "email": "",
+      "ativo": true,
+      "metas": {},
+      "aliases": [
+        "SUSAN MARY",
+        "SODA",
+        "SODAVENDAS"
+      ]
+    },
+    "VALMIR DE OLIVEIRA": {
+      "nome": "Valmir De Oliveira",
+      "equipe": "Caminhão",
+      "email": "",
+      "ativo": true,
+      "metas": {},
+      "aliases": [
+        "VALMIR OLIVEIRA",
+        "VOLIVEIRA"
+      ]
+    }
+  },
+  "frase": "“Os planos do diligente tendem à abundância.” — Provérbios 21:5"
+}
