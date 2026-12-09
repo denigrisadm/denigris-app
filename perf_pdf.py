@@ -433,7 +433,8 @@ class _Fluxo:
         p.t(W - M, H - M + 4, f"{self.r['nome'].upper()}  ·  {rotulo_periodo(self.r).upper()}" if self.pag > 1
             else f"EQUIPE {self.r['equipe'].upper()}", "S", 7.5, MUTED, "r", tracking=1.2)
         p.linha(M, 30, W - M)
-        p.t(M, 18, "Fontes: Faturamento, Mercabenco (consórcio), CIMBB (check-in), SDR (leads) e Emplacamentos", "R", 6.5, MUTED)
+        p.t(M, 18, f"Fontes: {'Mapa de Vans' if self.r.get('equipe') == 'Van' else 'Faturamento'}, Mercabenco (consórcio), "
+                   "CIMBB (check-in), SDR (leads) e Emplacamentos", "R", 6.5, MUTED)
         p.t(W - M, 18, f"Página {self.pag}", "R", 6.5, MUTED, "r")
 
     def precisa(self, h):
@@ -720,19 +721,21 @@ def _pdf_vendedor(r, fotos, frase, data_apuracao, plano, nivel):
         janela = "no período" if longo else "nos últimos 12 meses"
         fora = tot_a - dn_a
         base = mk.get("base_ate")
-        fx.secao(N("Sua área de atuação"), "emplacamentos na sua região" + (f" · base até {base:%d/%m/%Y}" if hasattr(base, "strftime") else ""), 150)
+        dist = mk.get("tipo") == "distribuido"
+        fx.secao(N("Seu mercado distribuído" if dist else "Sua área de atuação"),
+                 ("emplacamentos dos clientes distribuídos a você" if dist else "emplacamentos na sua região") + (f" · base até {base:%d/%m/%Y}" if hasattr(base, "strftime") else ""), 150)
         bh = 74 if um_mes else 66
         fx.precisa(bh + 10)
         y = fx.y
         p.box(M, y - bh, W - 2 * M, bh, 12, HexColor("#fff2f1"))
-        p.t(W / 2, y - (24 if um_mes else 21), f"{_num(fora)} de {_num(tot_a)} veículos emplacados na sua área {janela}", "B", 13, INK, "c")
+        p.t(W / 2, y - (24 if um_mes else 21), f"{_num(fora)} de {_num(tot_a)} veículos emplacados {'nos seus clientes' if dist else 'na sua área'} {janela}", "B", 13, INK, "c")
         p.t(W / 2, y - (42 if um_mes else 38), "foram comprados em OUTRAS concessionárias. O cliente está comprando — e não é com a gente.", "S", 10, HexColor("#c4161c"), "c")
         p.t(W / 2, y - (60 if um_mes else 54), f"Com a De Nigris: {_num(dn_a)} ({(dn_a / tot_a if tot_a else 0):.1%})".replace(".", ",")
             + "  ·  As vendas mais recentes podem ainda não ter emplacado.", "M", 8.5, INK2, "c")
         fx.y = y - bh - 12
         conc = mk.get("concorrentes_mes") if longo else mk.get("concorrentes_12m")
         if conc:
-            fx.texto(f"Quem mais vendeu na sua área {janela}: " + ", ".join(f"{k} ({v})" for k, v in conc.items()), "R", 8.5, INK2)
+            fx.texto(f"Quem mais vendeu {'nos seus clientes' if dist else 'na sua área'} {janela}: " + ", ".join(f"{k} ({v})" for k, v in conc.items()), "R", 8.5, INK2)
         if mk.get("perdidos") and not n_p_zero(um_mes, nivel):
             n_p = ([6, 5, 4, 3] if um_mes else [4, 3, 2, 0])[nivel]
             fx.precisa((16.5 if um_mes else 13) * (n_p + 1) + 34)

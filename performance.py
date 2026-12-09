@@ -1,4 +1,4 @@
-"""Aba 🏁 Performance — Caminhão + Van num lugar só.
+"""Aba 🏁 Performance — o mesmo código roda no app de Caminhão e no app de Vans (ctx["equipe"]).
 
 Chamado por super_app_v2.py:  performance.render(ctx)  e  performance.admin_fotos(ctx)
 ctx traz os dados do app de Caminhões (emplacamentos, área, carteira, usuários, acessos) e funções auxiliares.
@@ -32,8 +32,17 @@ def _agora():
     return _dt.datetime.now(ZoneInfo("America/Sao_Paulo")).replace(tzinfo=None)
 
 
-EQUIPE_APP = "Caminhão"     # este app cuida só da equipe de Caminhão (Van fica no app de Vans)
+EQUIPE_APP = "Caminhão"     # trocado por configurar(ctx): cada app cuida só da sua equipe
 EQUIPES = [EQUIPE_APP]
+
+
+def configurar(ctx):
+    """Define a equipe deste app (Caminhão no app de emplacamentos; Van no app de Vans)."""
+    global EQUIPE_APP, EQUIPES
+    EQUIPE_APP = ctx.get("equipe") or "Caminhão"
+    EQUIPES = [EQUIPE_APP]
+    if EQUIPE_APP == "Van":
+        DESC["vendas"] = "Vendas Van · MAPA DE VANS (uma aba por mês)"
 
 
 # ═════════════════════════ armazenamento (local + GitHub) ═════════════════════════
@@ -174,7 +183,7 @@ def carregar_cfg(ctx):
     for nome_exib, chave in ctx["lista_vendedores"]():
         chave = pe.norm(chave)
         if chave and chave not in vend:
-            vend[chave] = {"nome": nome_exib, "equipe": "Caminhão", "email": "", "ativo": True, "metas": {},
+            vend[chave] = {"nome": nome_exib, "equipe": EQUIPE_APP, "email": "", "ativo": True, "metas": {},
                            "aliases": pe.aliases_padrao(chave)}
     for chave, v in vend.items():     # início no time e vendedor interno confirmados pelo gestor (só preenche se vazio)
         if chave in pe.SEED_INICIO and not v.get("inicio") and not v.get("_inicio_editado"):
@@ -308,7 +317,7 @@ def obter_fontes(cfg):
     for tipo, arq in FONTES.items():
         df, origem, erro = None, "", ""
         g = cfg.get("fontes_google", {}).get(tipo)
-        if g and g.get("id") and _tem_google() and tipo != "vendas_van":
+        if g and g.get("id") and _tem_google() and not (tipo == "vendas" and EQUIPE_APP != "Caminhão"):
             try:
                 raw = _google_df(g["id"], g["aba"])
                 df = _parse(tipo, f"g{len(raw)}{hashlib.md5(raw.tail(80).to_csv().encode()).hexdigest()}", raw)
@@ -338,7 +347,7 @@ def prontidao(per, fontes, meta):
         df = fontes[t][0]
         return df["data"].max() if df is not None and len(df) else None
     d = maxd("vendas")
-    itens.append(("Vendas Caminhão", d is not None and d >= fim - pd.Timedelta(days=6),
+    itens.append((f"Vendas {EQUIPE_APP}", d is not None and d >= fim - pd.Timedelta(days=6),
                   f"última venda em {d:%d/%m}" if d is not None else "sem dados"))
     d = maxd("checkins")
     itens.append(("Check-ins", d is not None and d >= ult_util,
@@ -444,7 +453,7 @@ def calcular_tudo(ctx, cfg, per, ini_per=None):
     erros = []
     for chave, r in res.items():
         try:
-            r["mercado"] = _mercado_caminhao(ctx, chave, per, frozenset(r["visitados_90d"]), ini_per)
+            r["mercado"] = (ctx.get("mercado") or _mercado_caminhao)(ctx, chave, per, frozenset(r["visitados_90d"]), ini_per)
         except Exception as e:
             r["mercado"] = None
             erros.append(f"Mercado {r['nome']}: {e}")
@@ -715,7 +724,7 @@ _DASH = [  # chave, título, ícone, formatação, chave da meta
     ("consorcio", "Consórcio", "🤝", lambda v: f"{int(v)} cota{'s' if v != 1 else ''}", "consorcio"),
     ("prospeccao", "Prospecção", "🧭", lambda v: f"{int(v)} novos", None),
     ("leads_vendidos", "Leads convertidos", "🎯", lambda v: f"{int(v)} venda{'s' if v != 1 else ''}", None),
-    ("share", "Participação na área", "📊", lambda v: f"{v:.1%}".replace(".", ","), None),
+    ("share", "Participação no mercado", "📊", lambda v: f"{v:.1%}".replace(".", ","), None),
 ]
 
 
@@ -815,8 +824,9 @@ def _pdf(r, fotos, cfg):
 
 
 def render(ctx):
-    st.markdown("""<div class="page-header"><h1>🏁 Performance</h1>
-    <p>Equipe Caminhão · meta x realizado, sinais de alerta, PDF e e-mail de cada vendedor</p></div>""", unsafe_allow_html=True)
+    configurar(ctx)
+    st.markdown(f"""<div class="page-header"><h1>🏁 Performance</h1>
+    <p>Equipe {EQUIPE_APP} · meta x realizado, sinais de alerta, PDF e e-mail de cada vendedor</p></div>""", unsafe_allow_html=True)
     cfg = carregar_cfg(ctx)
     fotos = carregar_fotos()
     gestor = ctx["perfil"] in ("gestor", "gerente")
@@ -1013,7 +1023,7 @@ def render(ctx):
             if v.get("equipe", EQUIPE_APP) != EQUIPE_APP:
                 continue
             mt = v.get("metas") or {}
-            linhas.append({"chave": k, "Nome": v.get("nome", k), "Equipe": v.get("equipe", "Caminhão"), "E-mail": v.get("email", ""),
+            linhas.append({"chave": k, "Nome": v.get("nome", k), "Equipe": v.get("equipe", EQUIPE_APP), "E-mail": v.get("email", ""),
                            "Ativo": v.get("ativo", True), "Interno": bool(v.get("interno")), "Início (AAAA-MM)": v.get("inicio") or "",
                            "Meta vendas": mt.get("vendas"), "Meta visitas": mt.get("visitas"),
                            "Meta consórcio": mt.get("consorcio"), "Meta prospecção": mt.get("prospeccao"),
@@ -1021,7 +1031,7 @@ def render(ctx):
         ed = st.data_editor(pd.DataFrame(linhas), hide_index=True, use_container_width=True, num_rows="dynamic", key="perf_cad",
                             disabled=["Foto"], column_config={
                                 "chave": st.column_config.TextColumn("Chave (nome nas planilhas do app)"),
-                                "Equipe": st.column_config.SelectboxColumn(options=["Caminhão", "Seminovos", "Outra"]),
+                                "Equipe": st.column_config.SelectboxColumn(options=[EQUIPE_APP, "Seminovos", "Outra"]),
                                 "Interno": st.column_config.CheckboxColumn(help="Vendedor interno: sem meta de check-in e sem leads do SDR"),
                                 "Início (AAAA-MM)": st.column_config.TextColumn(help="Mês em que entrou no time; antes disso não há cobrança de meta"),
                                 **{c_: st.column_config.NumberColumn(min_value=0, step=1) for c_ in ["Meta vendas", "Meta visitas", "Meta consórcio", "Meta prospecção"]}})
@@ -1039,7 +1049,7 @@ def render(ctx):
                 if not k:
                     continue
                 orig = cfg["vendedores"].get(k, {})
-                novos[k] = {**orig, "nome": l["Nome"] or k.title(), "equipe": l["Equipe"] or "Caminhão", "email": (l["E-mail"] or "").strip(),
+                novos[k] = {**orig, "nome": l["Nome"] or k.title(), "equipe": l["Equipe"] or EQUIPE_APP, "email": (l["E-mail"] or "").strip(),
                             "ativo": bool(l["Ativo"]), "interno": bool(l.get("Interno")),
                             "inicio": (str(l.get("Início (AAAA-MM)") or "").strip()[:7] or None), "_inicio_editado": True,
                             "aliases": [a.strip().upper() for a in str(l["Apelidos"] or "").split(",") if a.strip()],
@@ -1098,7 +1108,7 @@ def render(ctx):
             st.markdown(f"{'🟢' if ok else '⚪'} **{DESC[tipo]}** — " + (f"{len(df):,} linhas · {origem}".replace(",", ".") if ok else "sem dados")
                         + (f"  \n⚠️ {erro}" if erro else ""))
         if ctx.get("df_emp") is not None:
-            st.markdown(f"🟢 **Emplacamentos Caminhão** — {len(ctx['df_emp']):,} registros, até {ctx['df_emp']['Data emplacamento'].max():%d/%m/%Y}".replace(",", "."))
+            st.markdown(f"🟢 **Emplacamentos {EQUIPE_APP}** — {len(ctx['df_emp']):,} registros, até {ctx['df_emp']['Data emplacamento'].max():%d/%m/%Y}".replace(",", "."))
 
         st.markdown('<div class="sec-title">Enviar arquivos do mês</div>', unsafe_allow_html=True)
         st.caption("Todo mês: consórcio e check-ins (arquivos acumulados, substituem os anteriores). No consórcio, o ano vem do nome do arquivo, porque o cabeçalho da Mercabenco vem com 2025.")
@@ -1142,6 +1152,7 @@ def render(ctx):
 
 # ═════════════════════════ Admin › Usuários: foto e e-mail ═════════════════════════
 def admin_fotos(ctx):
+    configurar(ctx)
     """Bloco da aba Admin › Usuários (app de Caminhões): foto e e-mail de cada vendedor."""
     cfg = carregar_cfg(ctx)
     fotos = carregar_fotos()
@@ -1174,7 +1185,7 @@ def admin_fotos(ctx):
     if email.strip() != email_atual and st.button("💾 Salvar e-mail", key="adm_email_salvar"):
         msgs = []
         if True:
-            cfg["vendedores"].setdefault(k, {"nome": ctx["users"][login_sel].get("nome", k), "equipe": "Caminhão", "metas": {},
+            cfg["vendedores"].setdefault(k, {"nome": ctx["users"][login_sel].get("nome", k), "equipe": EQUIPE_APP, "metas": {},
                                              "aliases": pe.aliases_padrao(k), "ativo": True})["email"] = email.strip()
             ok, err = salvar_cfg(ctx, cfg)
             msgs.append("e-mail salvo" if ok else f"e-mail: {err}")

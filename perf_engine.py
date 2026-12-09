@@ -26,7 +26,7 @@ DEFAULT_CFG = {
     "metas_equipe": {"Caminhão": {"vendas": 3, "visitas": 48, "consorcio": 1, "prospeccao": 0},
                      "Van": {"vendas": 4, "visitas": 56, "consorcio": 1, "prospeccao": 4}},
     "equipes": {"Caminhão": {"gestor_nome": "Wagner Marcelino", "gestor_email": ""},
-                "Van": {"gestor_nome": "Nina (Aparecida Barbato)", "gestor_email": ""}},
+                "Van": {"gestor_nome": "Nina Barbato", "gestor_email": ""}},
     "email": {"cc": "", "assunto": "Sua Performance — {mes}", "remetente_nome": "Gestão Comercial De Nigris"},
     "fontes_google": {
         "vendas": {"id": "1JSMgwkWG_DYLDe8L4cUwv-B5LskEdp73_ZUodDAQGrU", "aba": "FATURAMENTO"},
@@ -55,14 +55,15 @@ SEED_ALIASES = {
     "REGIANE INAMORATO": ["RINAMORATO"],
     "EDUARDO GARBIM": ["EGARBIM"],
     # Van
-    "EDIVANDA FERNANDES": ["EDFERNANDE", "EDFERNANDES", "EFERNANDES"],
+    "EDIVANDA FERNANDES": ["EDFERNANDE", "EDFERNANDES", "EFERNANDES", "EDFERNADES", "EDIVANDA RODRIGUES"],
     "HELDER FARIA": ["HELDER FARIAS", "HFARIAS", "HFARIA"],
     "MARCIA HENKEL": ["MHENKEL", "MARCIA HENKEL FELIPPE", "MFELIPPE", "MARCIA FELIPPE", "MARCIA FILIPPE",
-                      "MARCIA FELIPPE HENKEL", "MFILIPPE"],
-    "MARIA PAULA BORELLI BARBOZA": ["PAULA BORELLI", "MARIA PAULA BORELLI", "MARIA PAULA BORELI", "PBORELLI", "MBARBOZA", "MBORELLI"],
+                      "MARCIA FELIPPE HENKEL", "MFILIPPE", "MARCIA FELLIPE", "MARCIA FELLIPPE HENKEL", "MFELLIPE", "MHENKELL"],
+    "MARIA PAULA BORELLI BARBOZA": ["PAULA BORELLI", "MARIA PAULA BORELLI", "MARIA PAULA BORELI", "PBORELLI", "MBARBOZA", "MBORELLI", "MBARBOSA"],
     "HADASSA REGINA PALLONE VASCONCELOS": ["HADASSA PALLONE", "HADASSA PALONE", "HADASSA VASCONCELOS", "HADASSA REGINA", "HADASSA",
                                            "HVASCONCELOS", "HVASCONCEL", "HREGINA", "HPALONE"],
-    "OZENI RODRIGUES": ["MARIA OZENI", "MARIA OZENI SILVA", "MSILVA", "MSILA", "MOZENI"],
+    "OZENI RODRIGUES": ["MARIA OZENI", "MARIA OZENI SILVA", "MARIA OZENI RODRIGUES", "MARIA OZENI RODRIGUES DA SILVA",
+                        "MSILVA", "MSILA", "MOZENI", "OZENI"],
 }
 
 
@@ -783,9 +784,9 @@ def diagnosticar(r, todos):
     if d_ac is not None and d_ac >= 30:
         extra = ""
         if mk.get("area_mes"):
-            extra = f" Só no mês, sua área emplacou {mk['area_mes']} veículos — {mk['area_mes'] - mk['dn_mes']} na concorrência."
+            extra = f" Só no mês, {mk.get('onde', 'sua área')} emplacou {mk['area_mes']} veículos — {mk['area_mes'] - mk['dn_mes']} na concorrência."
         al.append({"peso": 72 + min(d_ac, 120) // 6, "titulo": "Sem registro de acesso ao app de emplacamentos" if d_ac >= 999 else f"{d_ac} dias sem abrir o app de emplacamentos",
-                   "texto": "O app mostra quem está comprando na sua área, quem da sua carteira foi para a concorrência e a lista da semana." + extra,
+                   "texto": f"O app mostra quem está comprando {mk.get('onde_em', 'na sua área')}, quem da sua carteira foi para a concorrência e a lista da semana." + extra,
                    "acao": "Abrir o Vendedor 360 toda segunda-feira e trabalhar o Plano de Ataque da semana."})
 
     # repetição de clientes
@@ -827,7 +828,7 @@ def diagnosticar(r, todos):
 
     # prospecção
     if m.get("prospeccao") and r["status"]["prospeccao"][0] in ("alerta", "atencao"):
-        extra = f" Na sua área, {mk['conquistar_n']} frotas sem cadastro emplacaram nos últimos 12 meses." if mk.get("conquistar_n") else ""
+        extra = f" {mk.get('onde_em', 'Na sua área').capitalize()}, {mk['conquistar_n']} frotas sem cadastro emplacaram nos últimos 12 meses." if mk.get("conquistar_n") else ""
         al.append({"peso": 55 + falta("prospeccao") * 5, "titulo": "Nenhum cliente novo visitado" if r["prospeccao"] == 0 else (f"Só {r['prospeccao']} cliente novo visitado" if r["prospeccao"] == 1 else f"Só {r['prospeccao']} clientes novos visitados"),
                    "texto": f"Meta de {m['prospeccao']} clientes novos por mês (primeira visita, fora da carteira).{extra}" + serie("prospeccao"),
                    "acao": "Visitar 1 frota da lista 'Conquistar' por semana e cadastrar no CIMBB."})
