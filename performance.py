@@ -681,6 +681,104 @@ def _tabela_equipe(rs):
     return pd.DataFrame(linhas)
 
 
+# ── Dashboard do gestor: quem é melhor em cada indicador + Top 3 ─────────────────────
+def _indicadores_dash(r):
+    mk = r.get("mercado") or {}
+    lv = sum(m.get("leads_vendidos", 0) for m in (r.get("mensal") or []))
+    return {
+        "vendas": r["vendas"], "faturamento": r["faturamento"], "visitas": r["visitas"], "consorcio": r["consorcio"],
+        "prospeccao": r["prospeccao"], "leads_vendidos": lv,
+        "share": mk.get("share_12m") if mk.get("share_12m") is not None else None,
+    }
+
+
+_DASH = [  # chave, título, ícone, formatação, chave da meta
+    ("vendas", "Vendas", "🚚", lambda v: f"{int(v)} veíc.", "vendas"),
+    ("faturamento", "Faturamento", "💰", lambda v: pe.brl(v), None),
+    ("visitas", "Check-ins", "📍", lambda v: f"{int(v)} visitas", "visitas"),
+    ("consorcio", "Consórcio", "🤝", lambda v: f"{int(v)} cota{'s' if v != 1 else ''}", "consorcio"),
+    ("prospeccao", "Prospecção", "🧭", lambda v: f"{int(v)} novos", None),
+    ("leads_vendidos", "Leads convertidos", "🎯", lambda v: f"{int(v)} venda{'s' if v != 1 else ''}", None),
+    ("share", "Participação na área", "📊", lambda v: f"{v:.1%}".replace(".", ","), None),
+]
+
+
+def _avatar(fotos, r, tam):
+    import html as _h
+    b64 = fotos.get(r["chave"])
+    if b64:
+        return (f"<img src='data:image/jpeg;base64,{b64}' style='width:{tam}px;height:{tam}px;border-radius:50%;"
+                f"object-fit:cover;display:block;margin:0 auto'/>")
+    ini = "".join(w[0] for w in r["nome"].split()[:2]).upper()
+    return (f"<div style='width:{tam}px;height:{tam}px;border-radius:50%;background:#1d1d1f;color:#fff;display:flex;"
+            f"align-items:center;justify-content:center;font-weight:700;font-size:{int(tam * .36)}px;margin:0 auto'>{_h.escape(ini)}</div>")
+
+
+def _dashboard(rs, fotos, n_meses=1):
+    import html as _h
+    if not rs:
+        return
+    vals = {r["chave"]: _indicadores_dash(r) for r in rs}
+    lider_em = {r["chave"]: [] for r in rs}
+    cards = []
+    for k, tit, ic, fmt, kmeta in _DASH:
+        ok = [r for r in rs if vals[r["chave"]][k] is not None]
+        ordem = sorted(ok, key=lambda r: (vals[r["chave"]][k], r["faturamento"]), reverse=True)
+        top = [r for r in ordem if vals[r["chave"]][k] > 0][:3]
+        mx = vals[top[0]["chave"]][k] if top else 0
+        if top:
+            lider_em[top[0]["chave"]].append(tit)
+        linhas = ""
+        for i, r in enumerate(top):
+            v = vals[r["chave"]][k]
+            meta = r["metas"].get(kmeta) if kmeta else None
+            sub = f" · {v / meta:.0%} da meta" if meta else ""
+            linhas += (f"<div style='display:flex;align-items:center;gap:8px;margin-top:{10 if i == 0 else 7}px'>"
+                       f"<span style='width:16px;color:#86868b;font-size:12px;font-weight:600'>{i + 1}º</span>"
+                       f"<div style='flex:1;min-width:0'><div style='display:flex;justify-content:space-between;gap:6px;font-size:13px'>"
+                       f"<span style='font-weight:{700 if i == 0 else 500};white-space:nowrap;overflow:hidden;text-overflow:ellipsis'>{_h.escape(r['nome'])}</span>"
+                       f"<span style='color:#1d1d1f;font-weight:600;white-space:nowrap'>{fmt(v)}</span></div>"
+                       f"<div style='height:5px;background:#ececf0;border-radius:3px;margin-top:4px'>"
+                       f"<div style='height:5px;width:{100 * v / mx if mx else 0:.0f}%;background:{'#1d1d1f' if i == 0 else '#a1a1a6'};border-radius:3px'></div></div>"
+                       f"<div style='font-size:11px;color:#86868b;margin-top:2px'>{sub[3:] if sub else ''}</div></div></div>")
+        if not top:
+            linhas = "<div style='margin-top:12px;color:#86868b;font-size:13px'>Ninguém pontuou no período.</div>"
+        lider = top[0] if top else None
+        cab = (f"<div style='display:flex;align-items:center;gap:10px'>{_avatar(fotos, lider, 40) if lider else ''}"
+               f"<div><div style='font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#86868b;font-weight:600'>{ic} {tit}</div>"
+               f"<div style='font-size:15px;font-weight:700'>{_h.escape(lider['nome']) if lider else '—'}</div></div></div>")
+        cards.append(f"<div style='background:#fff;border:1px solid #e5e5ea;border-radius:16px;padding:16px 16px 12px'>{cab}{linhas}</div>")
+
+    st.markdown('<div class="sec-title">🏆 Quem está melhor em cada indicador</div>', unsafe_allow_html=True)
+    st.markdown("<div style='display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px'>"
+                + "".join(cards) + "</div>", unsafe_allow_html=True)
+
+    # Top 3 geral: % das metas atingidas; desempate por faturamento
+    top3 = sorted(rs, key=lambda r: (r["nota"], r["faturamento"], r["vendas"]), reverse=True)[:3]
+    alturas, medalhas = {0: 150, 1: 115, 2: 95}, {0: "🥇", 1: "🥈", 2: "🥉"}
+    ordem_visual = [1, 0, 2] if len(top3) == 3 else list(range(len(top3)))
+    cols_html = ""
+    for i in ordem_visual:
+        r = top3[i]
+        lid = lider_em[r["chave"]]
+        cols_html += (
+            f"<div style='flex:1;max-width:260px;display:flex;flex-direction:column;justify-content:flex-end;text-align:center'>"
+            f"{_avatar(fotos, r, 86 if i == 0 else 68)}"
+            f"<div style='font-size:{18 if i == 0 else 15}px;font-weight:700;margin-top:8px'>{_h.escape(r['nome'])}</div>"
+            f"<div style='font-size:12px;color:#86868b;margin:2px 6px 8px'>{r['vendas']} veíc. · {pe.brl(r['faturamento'])}"
+            f"{'<br>Líder em: ' + _h.escape(', '.join(lid)) if lid else ''}</div>"
+            f"<div style='height:{alturas[i]}px;background:{'#1d1d1f' if i == 0 else '#3a3a3c' if i == 1 else '#636366'};border-radius:14px 14px 0 0;"
+            f"color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center'>"
+            f"<div style='font-size:28px'>{medalhas[i]}</div><div style='font-size:24px;font-weight:800'>{r['nota']}%</div>"
+            f"<div style='font-size:11px;color:#c7c7cc;letter-spacing:.05em'>DAS METAS</div></div></div>")
+    st.markdown('<div class="sec-title">🥇 Top 3 do período</div>', unsafe_allow_html=True)
+    st.markdown(f"<div style='display:flex;gap:14px;align-items:flex-end;justify-content:center;padding:8px 0 4px;"
+                f"border-bottom:2px solid #1d1d1f'>{cols_html}</div>"
+                "<div style='font-size:12px;color:#86868b;margin-top:6px;text-align:center'>Critério: nota geral de metas (vendas, check-ins e consórcio, com os pesos do cadastro); "
+                "empate decidido pelo faturamento.</div>", unsafe_allow_html=True)
+    st.markdown('<div class="sec-title">📋 Equipe completa</div>', unsafe_allow_html=True)
+
+
 def _mes_label(p):
     return f"{pe.MESES[p.month]} {p.year}"
 
@@ -770,6 +868,7 @@ def render(ctx):
         if not rs:
             st.info("Nenhum vendedor nesta equipe.")
         else:
+            _dashboard(rs, fotos)
             st.dataframe(_tabela_equipe(rs), hide_index=True, use_container_width=True,
                          column_config={"% Metas": st.column_config.ProgressColumn("% Metas", min_value=0, max_value=100, format="%d%%")})
             eqs = [equipe] if equipe != "Todas" else EQUIPES
