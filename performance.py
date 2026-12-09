@@ -26,6 +26,12 @@ DESC = {"vendas": "Vendas Caminhão · DASHBOARD › FATURAMENTO", "vendas_van":
         "leads": "Leads do SDR · Controle de Indicações › BASE_LEADS",
         "consorcio": "Consórcio · Excel da Mercabenco", "checkins": "Visitas · Atividades Registradas (CIMBB)"}
 FRASE_PADRAO = "“Os planos do diligente tendem à abundância.” — Provérbios 21:5"
+def _agora():
+    """Hora de Brasília (o servidor do Streamlit roda em UTC)."""
+    from zoneinfo import ZoneInfo
+    return _dt.datetime.now(ZoneInfo("America/Sao_Paulo")).replace(tzinfo=None)
+
+
 EQUIPE_APP = "Caminhão"     # este app cuida só da equipe de Caminhão (Van fica no app de Vans)
 EQUIPES = [EQUIPE_APP]
 
@@ -352,7 +358,7 @@ def calcular_tudo(ctx, cfg, per, ini_per=None):
     ini_per = ini_per or per
     fontes, meta = obter_fontes(cfg)
     sig = hashlib.md5(json.dumps([str(per), str(ini_per), {t: (len(f[0]) if f[0] is not None else 0, f[1]) for t, f in fontes.items()},
-                                  cfg["vendedores"], cfg["metas_equipe"], cfg["pesos"], _dt.date.today()],
+                                  cfg["vendedores"], cfg["metas_equipe"], cfg["pesos"], _agora().date()],
                                  default=str, sort_keys=True).encode()).hexdigest()
     cache = st.session_state.setdefault("_perf_calc", {})
     if sig in cache:
@@ -419,7 +425,7 @@ def _limpo(r):
 
 def salvar_fechamento(ctx, per, calc, status, faltando):
     snap = {"mes": str(per), "status": status, "faltando": faltando,
-            "gerado_em": _dt.datetime.now().strftime("%d/%m/%Y %H:%M"),
+            "gerado_em": _agora().strftime("%d/%m/%Y %H:%M"),
             "res": {k: _limpo(r) for k, r in calc["res"].items()}}
     b = json.dumps(snap, default=_enc, ensure_ascii=False).encode("utf-8")
     st.session_state.setdefault("_perf_snaps", {}).pop(str(per), None)
@@ -450,7 +456,7 @@ def primeiro_dia_util(per):
 
 def fechamento_automatico(ctx, cfg):
     """Quando a gestão abre a aba a partir do 1º dia útil, fecha o mês anterior (e atualiza o preliminar)."""
-    hoje = pd.Timestamp(_dt.date.today())
+    hoje = pd.Timestamp(_agora().date())
     per = pd.Period(hoje, freq="M") - 1
     if hoje < primeiro_dia_util(per + 1):
         return None
@@ -637,9 +643,9 @@ def render(ctx):
         except Exception as e:
             st.caption(f"⚠️ Fechamento automático não rodou: {e}")
 
-    hoje = pd.Period(_dt.date.today(), freq="M")
+    hoje = pd.Period(_agora().date(), freq="M")
     opcoes = [hoje - i for i in range(0, 18)]
-    padrao = hoje - 1 if _dt.date.today().day <= 20 else hoje
+    padrao = hoje - 1 if _agora().date().day <= 20 else hoje
     c1, c2, c3, c4 = st.columns([0.9, 1.3, 1.5, 2.3])
     anos = list(range(hoje.year, 2023, -1))
     ano = c1.selectbox("Ano", anos, index=anos.index(padrao.year), key="perf_ano")
@@ -664,7 +670,7 @@ def render(ctx):
         with st.spinner("Cruzando vendas, consórcio, visitas, leads e emplacamentos…"):
             calc_info, fontes, meta = calcular_tudo(ctx, cfg, per, ini_per)
         res = calc_info["res"]
-        data_apuracao = _dt.date.today().strftime("%d/%m/%Y")
+        data_apuracao = _agora().date().strftime("%d/%m/%Y")
         c4.markdown(f"<div style='padding-top:30px;font-size:13px;color:#86868b'>Apurado agora ({data_apuracao})"
                     f"{' · período em andamento' if per == hoje else ''}</div>", unsafe_allow_html=True)
     st.session_state["_perf_data_apur"] = data_apuracao
@@ -906,7 +912,7 @@ def render(ctx):
                 if st.button(f"Confirmar {DESC[tipo].split(' · ')[0]}", key=f"perf_ok_{tipo}"):
                     ok, err = gravar(ctx, FONTES[tipo], dados)
                     meta = _json("fontes_meta.json", {})
-                    meta[tipo] = {"nome": arq.name, "quando": _dt.datetime.now().strftime("%d/%m/%Y %H:%M"), "por": st.session_state.get("user", "")}
+                    meta[tipo] = {"nome": arq.name, "quando": _agora().strftime("%d/%m/%Y %H:%M"), "por": st.session_state.get("user", "")}
                     gravar(ctx, "fontes_meta.json", json.dumps(meta, ensure_ascii=False).encode("utf-8"))
                     st.session_state.pop("_perf_calc", None)
                     st.success("Salvo. Se completou as fontes do mês, o fechamento vira final sozinho.") if ok else st.warning(err)

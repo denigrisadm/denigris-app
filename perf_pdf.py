@@ -8,6 +8,11 @@ from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.lib.colors import HexColor, white
 import perf_engine as pe
 
+
+def _hoje():
+    from zoneinfo import ZoneInfo
+    return _dt.datetime.now(ZoneInfo("America/Sao_Paulo")).date()
+
 _DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
 _F = {"R": "Inter-Regular", "M": "Inter-Medium", "S": "Inter-SemiBold", "B": "Inter-Bold",
       "D": "InterDisplay-Bold", "DS": "InterDisplay-SemiBold"}
@@ -110,7 +115,7 @@ def _cabecalho(p, r, pagina, total, titulo):
     if titulo:
         p.t(M, H - M - 26, titulo, "D", 20, INK)
     p.linha(M, 28, W - M)
-    p.t(M, 17, f"Gerado em {_dt.date.today():%d/%m/%Y}  ·  Fontes: Faturamento, Mercabenco, CIMBB, SDR e Emplacamentos", "R", 6.3, MUTED)
+    p.t(M, 17, f"Gerado em {_hoje():%d/%m/%Y}  ·  Fontes: Faturamento, Mercabenco, CIMBB, SDR e Emplacamentos", "R", 6.3, MUTED)
     p.t(W - M, 17, f"{pagina}/{total}", "R", 6.3, MUTED, "r")
 
 
@@ -238,7 +243,7 @@ def _pagina1(p, r, fotos, data_apuracao=""):
     p.t(M + 14, y - 15, "PERÍODO APURADO", "S", 6.8, MUTED, tracking=0.8)
     p.t(M + 14, y - 31, rotulo_periodo(r), "B", 12.5, INK)
     p.t(W - M - 14, y - 15, "DATA DA APURAÇÃO", "S", 6.8, MUTED, "r", tracking=0.8)
-    p.t(W - M - 14, y - 31, data_apuracao or f"{_dt.date.today():%d/%m/%Y}", "B", 12.5, INK, "r")
+    p.t(W - M - 14, y - 31, data_apuracao or f"{_hoje():%d/%m/%Y}", "B", 12.5, INK, "r")
     if r["ritmo"] < 1:
         p.t(W / 2, y - 31, "período ainda em andamento", "M", 8.5, AMBAR, "c")
     y -= 52
@@ -430,7 +435,7 @@ def gerar_pdf_equipe(res, equipe, fotos=None, data_apuracao=""):
         return buf.getvalue()
     per = rs[0]["periodo"]
     p.t(M, HH - M + 4, "DE NIGRIS  ·  PERFORMANCE COMERCIAL", "S", 7.5, MUTED, tracking=1.2)
-    p.t(WW - M, HH - M + 4, f"PERÍODO: {rotulo_periodo(rs[0]).upper()}  ·  APURADO EM {data_apuracao or _dt.date.today().strftime('%d/%m/%Y')}",
+    p.t(WW - M, HH - M + 4, f"PERÍODO: {rotulo_periodo(rs[0]).upper()}  ·  APURADO EM {data_apuracao or _hoje().strftime('%d/%m/%Y')}",
         "S", 7.5, MUTED, "r", tracking=1.2)
     p.t(M, HH - M - 30, f"Equipe {equipe}", "D", 26, INK)
     tot_v = sum(r["vendas"] for r in rs)
