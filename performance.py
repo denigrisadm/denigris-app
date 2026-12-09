@@ -193,21 +193,63 @@ def carregar_fotos():
     return st.session_state.perf_fotos
 
 
-def preparar_foto(arquivo):
-    """Corta retrato vertical num quadrado no rosto (terço superior) e reduz para 360 px."""
+def _abrir_img(arquivo):
     from PIL import Image, ImageOps
-    im = ImageOps.exif_transpose(Image.open(arquivo)).convert("RGB")
+    if hasattr(arquivo, "seek"):
+        arquivo.seek(0)
+    return ImageOps.exif_transpose(Image.open(arquivo)).convert("RGB")
+
+
+def preparar_foto(arquivo, zoom=1.0, dx=0, dy=None):
+    """Recorte quadrado: zoom 1–3 (aproxima), dx/dy de -100 a 100 (move o enquadramento).
+    dy=None usa o padrão: retrato vertical sobe para o rosto."""
+    im = _abrir_img(arquivo)
     w, h = im.size
-    if h > w * 1.15:
-        s = int(w * 0.62)
-        x, y = (w - s) // 2, int(h * 0.13)
-    else:
-        s = min(w, h)
-        x, y = (w - s) // 2, (h - s) // 2
-    im = im.crop((x, y, x + s, y + s)).resize((360, 360))
+    lado = min(w, h) / max(1.0, float(zoom))
+    if dy is None:
+        dy = -45 if h > w * 1.15 else 0
+    cx = w / 2 + (dx / 100) * (w - lado) / 2
+    cy = h / 2 + (dy / 100) * (h - lado) / 2
+    x0 = int(max(0, min(w - lado, cx - lado / 2)))
+    y0 = int(max(0, min(h - lado, cy - lado / 2)))
+    im = im.crop((x0, y0, x0 + int(lado), y0 + int(lado))).resize((360, 360))
     b = io.BytesIO()
-    im.save(b, "JPEG", quality=85)
+    im.save(b, "JPEG", quality=88)
     return base64.b64encode(b.getvalue()).decode()
+
+
+def _previa_circular(b64, tam=150):
+    from PIL import Image, ImageDraw
+    im = Image.open(io.BytesIO(base64.b64decode(b64))).convert("RGB").resize((tam, tam))
+    masc = Image.new("L", (tam, tam), 0)
+    ImageDraw.Draw(masc).ellipse((0, 0, tam, tam), fill=255)
+    out = Image.new("RGBA", (tam, tam), (255, 255, 255, 0))
+    out.paste(im, (0, 0), masc)
+    b = io.BytesIO()
+    out.save(b, "PNG")
+    return b.getvalue()
+
+
+def editor_foto(ctx, chave, nome, prefixo):
+    """Envio da foto com enquadramento: zoom e posição, com prévia redonda igual ao PDF."""
+    arq = st.file_uploader(f"Foto de {nome} (JPG/PNG)", type=["jpg", "jpeg", "png"], key=f"{prefixo}_up_{chave}")
+    if arq is None:
+        return
+    im = _abrir_img(arq)
+    retrato = im.size[1] > im.size[0] * 1.15
+    c1, c2 = st.columns([2, 1])
+    with c1:
+        zoom = st.slider("Aproximar", 1.0, 3.0, 1.6 if retrato else 1.0, 0.05, key=f"{prefixo}_z_{chave}")
+        dx = st.slider("Mover para os lados (esquerda ↔ direita)", -100, 100, 0, 5, key=f"{prefixo}_x_{chave}")
+        dy = st.slider("Mover para cima ou para baixo (cima ↕ baixo)", -100, 100, -45 if retrato else 0, 5, key=f"{prefixo}_y_{chave}")
+    b64 = preparar_foto(arq, zoom, dx, dy)
+    with c2:
+        st.image(_previa_circular(b64), caption="Como vai sair no PDF", width=150)
+    if st.button("💾 Salvar foto", key=f"{prefixo}_salvar_{chave}", type="primary"):
+        fotos = carregar_fotos()
+        fotos[chave] = b64
+        ok, err = gravar(ctx, "fotos.json", json.dumps(fotos).encode("utf-8"), "performance: foto")
+        st.success("Foto salva.") if ok else st.warning(err)
 
 
 def salvar_foto(ctx, chave, arquivo):
@@ -369,6 +411,7 @@ def calcular_tudo(ctx, cfg, per, ini_per=None):
     vendas = pe.aplicar_resolvedor(vendas, "vendedor_bruto", R, "codigo")
     cons = pe.aplicar_resolvedor(fontes["consorcio"][0], "vendedor_bruto", R)
     ck = pe.aplicar_resolvedor(fontes["checkins"][0], "vendedor_bruto", R)
+    ck = pe.marcar_loja(ck, cfg.get("enderecos_excluidos") or pe.DEFAULT_CFG["enderecos_excluidos"])
     ld = pe.aplicar_resolvedor(fontes["leads"][0], "consultor_bruto", R)
     sem_vendas = ()
     res = pe.calcular_com_historico(per, vend_cfg, cfg, vendas, cons, ck, ld, carteiras=_carteiras(ctx),
@@ -490,7 +533,7 @@ def _assunto(r, cfg):
 def email_html(r, cfg):
     per = r["periodo"]
     primeiro = r["nome"].split()[0].title()
-    itens = "".join(f"<li style='margin:0 0 6px 0'>{c}</li>" for c in r["diagnostico"]["compromissos"][:3])
+    itens = "".join(f"<li style='margin:0 0 6px 0'>{c.strip(' -•')}</li>" for c in plano_de(cfg, r).splitlines() if c.strip(" -•"))
     sin = (r.get("recorrencia") or {}).get("sinais", [])[:3]
     bloco_sin = ""
     if sin:
@@ -514,7 +557,7 @@ def email_html(r, cfg):
 <tr><td style="padding:4px 0;border-top:1px solid #e5e5ea">Prospecção (clientes novos)</td><td align="right" style="border-top:1px solid #e5e5ea">{m.get('prospeccao') or '—'}</td><td align="right" style="border-top:1px solid #e5e5ea"><b>{r['prospeccao']}</b></td></tr>
 </table>
 {bloco_sin}
-<p style="font-size:14px;margin:18px 0 6px 0"><b>O que fazer agora:</b></p>
+<p style="font-size:14px;margin:18px 0 6px 0"><b>Plano de ação:</b></p>
 <ol style="font-size:14px;padding-left:20px">{itens}</ol>
 <p style="font-size:14px">No PDF em anexo estão os detalhes e a lista de clientes para atacar (recuperar, reativar e conquistar).</p>
 <p style="font-size:14px">Conte comigo no que precisar.</p>
@@ -581,7 +624,7 @@ def _preview(r):
         a, b = st.columns(2)
         a.markdown(_kpi_html("Vendas", r["vendas"], m.get("vendas"), r["status"]["vendas"], pe.brl(r["faturamento"]) if r["faturamento"] else ""), unsafe_allow_html=True)
         b.markdown(_kpi_html("Visitas", r["visitas"], m.get("visitas"), r["status"]["visitas"],
-                             f"{r['clientes_visitados']} clientes" + (f" · {r['checkin_sem_cnpj']:.0%} sem CNPJ" if r["checkin_sem_cnpj"] >= 0.3 else "")),
+                             f"{r['clientes_visitados']} clientes"),
                    unsafe_allow_html=True)
         a.markdown(_kpi_html("Consórcio", r["consorcio"], m.get("consorcio"), r["status"]["consorcio"]), unsafe_allow_html=True)
         b.markdown(_kpi_html("Prospecção", r["prospeccao"], m.get("prospeccao"), r["status"]["prospeccao"], "clientes novos"), unsafe_allow_html=True)
@@ -614,7 +657,7 @@ def _tabela_equipe(rs):
                        "Visitas": f"{ic('visitas')} {r['visitas']}/{r['metas'].get('visitas') or '—'}",
                        "Prospecção": f"{ic('prospeccao')} {r['prospeccao']}/{r['metas'].get('prospeccao') or '—'}",
                        "Consórcio": f"{ic('consorcio')} {r['consorcio']}/{r['metas'].get('consorcio') or '—'}",
-                       "Check-in s/ CNPJ": f"{r['checkin_sem_cnpj']:.0%}", "Leads +15d": r["leads_parados_15d"],
+                       "Leads +15d": r["leads_parados_15d"],
                        "Dias sem app": "—" if d is None else ("sem acesso" if d >= 999 else str(d)),
                        "Share 12m": f"{mk['share_12m']:.1%}" if mk.get("share_12m") is not None else "—",
                        "Sinais": " · ".join(("🔴 " if s["grave"] else "🟠 ") + s["texto"].split(" (desde")[0] for s in sin[:3])})
@@ -625,8 +668,19 @@ def _mes_label(p):
     return f"{pe.MESES[p.month]} {p.year}"
 
 
+def chave_plano(r):
+    return f"{r['chave']}|{r.get('periodo_ini') or r['periodo']}|{r['periodo']}"
+
+
+def plano_de(cfg, r):
+    """Plano editado pelo gestor (se houver) ou a sugestão automática."""
+    salvo = (cfg.get("planos") or {}).get(chave_plano(r))
+    return salvo if salvo is not None else perf_pdf.plano_padrao(r)
+
+
 def _pdf(r, fotos, cfg):
-    return perf_pdf.gerar_pdf_vendedor(r, fotos, cfg.get("frase", ""), st.session_state.get("_perf_data_apur", ""))
+    return perf_pdf.gerar_pdf_vendedor(r, fotos, cfg.get("frase", ""), st.session_state.get("_perf_data_apur", ""),
+                                       plano=plano_de(cfg, r))
 
 
 def render(ctx):
@@ -718,7 +772,24 @@ def render(ctx):
             sel = st.selectbox("Vendedor", list(nomes), key="perf_vsel", label_visibility="collapsed")
             r = res[nomes[sel]]
             _preview(r)
-            st.download_button(f"📄 Baixar PDF de {r['nome'].split()[0].title()}", _pdf(r, fotos, cfg),
+            st.markdown('<div class="sec-title">📝 Plano de ação</div>', unsafe_allow_html=True)
+            kp = chave_plano(r)
+            salvo = (cfg.get("planos") or {}).get(kp)
+            st.caption("Sugestão gerada pelos números. Edite com as suas palavras — uma ação por linha — e salve antes de gerar o PDF."
+                       + ("  ✅ Plano salvo para este período." if salvo is not None else ""))
+            txt = st.text_area("Plano de ação", plano_de(cfg, r), height=170, key=f"plano_{kp}", label_visibility="collapsed")
+            pa, pb = st.columns(2)
+            if pa.button("💾 Salvar plano de ação", key=f"plano_salvar_{kp}", type="primary", use_container_width=True):
+                cfg.setdefault("planos", {})[kp] = txt
+                ok, err = salvar_cfg(ctx, cfg)
+                st.success("Plano salvo. Ele vai no PDF e no e-mail.") if ok else st.warning(err)
+            if salvo is not None and pb.button("↩️ Voltar para a sugestão automática", key=f"plano_reset_{kp}", use_container_width=True):
+                cfg["planos"].pop(kp, None)
+                st.session_state.pop(f"plano_{kp}", None)
+                salvar_cfg(ctx, cfg)
+                st.rerun()
+            r_pdf = perf_pdf.gerar_pdf_vendedor(r, fotos, cfg.get("frase", ""), st.session_state.get("_perf_data_apur", ""), plano=txt)
+            st.download_button(f"📄 Baixar PDF de {r['nome'].split()[0].title()}", r_pdf,
                                file_name=_nome_arq(r, "pdf"), mime="application/pdf", use_container_width=True)
 
     with aba_h:
@@ -735,7 +806,6 @@ def render(ctx):
             d = r.get("dias_sem_acesso")
             linhas_s.append({"Vendedor": r["nome"], "Vendas": fmt(seq.get("vendas", 0)), "Visitas": fmt(seq.get("visitas", 0)),
                              "Consórcio": fmt(seq.get("consorcio", 0)), "Prospecção": fmt(seq.get("prospeccao", 0)),
-                             "Check-in s/ CNPJ": fmt(seq.get("checkin", 0)),
                              "Dias sem app": "" if d is None or d < 30 else ("sem acesso" if d >= 999 else str(d))})
         st.markdown("**% das metas atingidas, mês a mês**")
         st.dataframe(pd.DataFrame(linhas), hide_index=True, use_container_width=True)
@@ -847,11 +917,9 @@ def render(ctx):
         quem = f1.selectbox("Vendedor", sorted([k for k, v in cfg["vendedores"].items() if v.get("equipe", EQUIPE_APP) == EQUIPE_APP],
                                                key=lambda k: cfg["vendedores"][k].get("nome", k)),
                             format_func=lambda k: cfg["vendedores"][k].get("nome", k), key="perf_foto_v")
-        arq = f2.file_uploader("Foto (JPG/PNG). Retrato vertical é cortado no rosto automaticamente.", type=["jpg", "jpeg", "png"], key="perf_foto_up")
-        if arq is not None and st.button("Salvar foto"):
-            ok, err = salvar_foto(ctx, quem, arq)
-            st.image(base64.b64decode(carregar_fotos()[quem]), width=110)
-            st.success("Foto salva.") if ok else st.warning(err)
+        if fotos.get(quem):
+            f2.image(_previa_circular(fotos[quem], 90), caption="Foto atual")
+        editor_foto(ctx, quem, cfg["vendedores"][quem].get("nome", quem), "perf_foto")
 
         sv = calc_info.get("sem_vinculo") or {}
         tot = sum(len(s_) for s_ in sv.values())
@@ -941,7 +1009,7 @@ def admin_fotos(ctx):
     vend = sorted([(login, u) for login, u in (ctx.get("users") or {}).items() if u.get("perfil") == "vendedor"],
                   key=lambda x: str(x[1].get("nome", x[0])).upper())
     st.markdown('<div class="sec-title">📸 Foto e e-mail dos vendedores</div>', unsafe_allow_html=True)
-    st.caption("Usados no PDF e no e-mail da Performance. Retrato vertical é cortado no rosto automaticamente.")
+    st.caption("Usados no PDF e no e-mail da Performance. Depois de escolher a foto, ajuste o zoom e a posição até o rosto ficar centralizado na prévia.")
     if not vend:
         st.info("Nenhum usuário com perfil vendedor.")
         return
@@ -957,18 +1025,16 @@ def admin_fotos(ctx):
                             f"align-items:center;justify-content:center;font-weight:700;font-size:22px'>{ini}</div>", unsafe_allow_html=True)
             em = cfg["vendedores"].get(k, {}).get("email", "")
             st.caption(f"{str(u.get('nome', login)).title()}" + ("" if em else " · sem e-mail"))
-    a, b, c = st.columns([1.3, 1.5, 1.5])
+    a, b = st.columns([1.3, 2])
     login_sel = a.selectbox("Vendedor", [l for l, _ in vend], format_func=lambda l: str(ctx["users"][l].get("nome", l)).title(), key="adm_foto_login")
     k = pe.norm(ctx["users"][login_sel].get("consultor_key") or login_sel)
+    nome_sel = str(ctx["users"][login_sel].get("nome", login_sel)).title()
     email_atual = cfg["vendedores"].get(k, {}).get("email", "")
     email = b.text_input("E-mail do vendedor", email_atual, key=f"adm_email_{k}")
-    arq = c.file_uploader("Foto", type=["jpg", "jpeg", "png"], key=f"adm_foto_{k}")
-    if st.button("💾 Salvar foto e e-mail", key="adm_foto_salvar"):
+    editor_foto(ctx, k, nome_sel, "adm_foto")
+    if email.strip() != email_atual and st.button("💾 Salvar e-mail", key="adm_email_salvar"):
         msgs = []
-        if arq is not None:
-            ok, err = salvar_foto(ctx, k, arq)
-            msgs.append("foto salva" if ok else f"foto: {err}")
-        if email.strip() != email_atual:
+        if True:
             cfg["vendedores"].setdefault(k, {"nome": ctx["users"][login_sel].get("nome", k), "equipe": "Caminhão", "metas": {},
                                              "aliases": pe.SEED_ALIASES.get(k, []), "ativo": True})["email"] = email.strip()
             ok, err = salvar_cfg(ctx, cfg)

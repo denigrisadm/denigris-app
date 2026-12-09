@@ -400,15 +400,293 @@ def _pagina2(p, r, frase):
     p.t(W - M, 17, "2/2", "R", 6.5, MUTED, "r")
 
 
-def gerar_pdf_vendedor(r, fotos=None, frase="", data_apuracao=""):
+def plano_padrao(r):
+    """Texto inicial do Plano de Ação (o gestor edita antes de gerar o PDF)."""
+    d = r.get("diagnostico") or {}
+    itens = [a["acao"] for a in d.get("alertas", [])[:4]] or d.get("compromissos", [])
+    return "\n".join(dict.fromkeys(itens))
+
+
+def _status_mes(real, meta, em_andamento):
+    if not meta:
+        return ("info", "—")
+    if real >= meta:
+        return ("ok", "Meta atingida")
+    if em_andamento:
+        return ("atencao", "Em andamento")
+    return ("alerta", "Abaixo da meta")
+
+
+class _Fluxo:
+    """Desenha de cima para baixo e abre página nova quando não cabe."""
+    TOPO, BASE = H - M - 6, 48
+
+    def __init__(self, c, r):
+        self.c, self.r, self.p = c, r, _P(c)
+        self.pag = 1
+        self.y = self.TOPO
+        self._moldura()
+
+    def _moldura(self):
+        p = self.p
+        p.t(M, H - M + 4, "DE NIGRIS" if self.pag > 1 else "DE NIGRIS  ·  RELATÓRIO DE PERFORMANCE", "S", 7.5, MUTED, tracking=1.2)
+        p.t(W - M, H - M + 4, f"{self.r['nome'].upper()}  ·  {rotulo_periodo(self.r).upper()}" if self.pag > 1
+            else f"EQUIPE {self.r['equipe'].upper()}", "S", 7.5, MUTED, "r", tracking=1.2)
+        p.linha(M, 30, W - M)
+        p.t(M, 18, "Fontes: Faturamento, Mercabenco (consórcio), CIMBB (check-in), SDR (leads) e Emplacamentos", "R", 6.5, MUTED)
+        p.t(W - M, 18, f"Página {self.pag}", "R", 6.5, MUTED, "r")
+
+    def precisa(self, h):
+        if self.y - h < self.BASE:
+            self.c.showPage()
+            self.pag += 1
+            self.y = self.TOPO
+            self._moldura()
+
+    def secao(self, titulo, sub="", h_conteudo=60):
+        self.precisa(30 + min(h_conteudo, 17 * 5))     # título + pelo menos 3 linhas; o resto pode continuar
+        p, y = self.p, self.y
+        p.box(M, y - 16, 4, 16, 1.5, INK)
+        p.t(M + 12, y - 12.5, titulo.upper(), "B", 11.5, INK, tracking=0.6)
+        if sub:
+            p.t(W - M, y - 11.5, sub, "R", 8, MUTED, "r")
+        p.linha(M, y - 23, W - M, INK, 0.9)
+        self.y = y - 28
+
+    def tabela(self, cols, linhas, total=None, rh=16.5):
+        """cols: [(rótulo, fração_da_largura, alinhamento)]; célula pode ser (texto, status) para colorir."""
+        p, w = self.p, W - 2 * M
+        xs, x = [], M
+        for _, fr, _al in cols:
+            xs.append(x)
+            x += fr * w
+        def cel(i, y, v, f="R", size=9.5, cor=INK2):
+            rot, fr, al = cols[i]
+            if isinstance(v, tuple):
+                kind, txt = v
+                if kind in COR_STATUS and txt != "—":
+                    p.dot(xs[i] + 8, y + 3.2, COR_STATUS[kind], 3.2)
+                    p.t(xs[i] + 15, y, txt, "S", 9, INK)
+                else:
+                    p.t(xs[i] + 8, y, txt, "R", 9, MUTED)
+                return
+            pad = 8
+            v = str(v)
+            fn_ = _F[f]
+            while pdfmetrics.stringWidth(v, fn_, size) > fr * w - 2 * pad and len(v) > 4:
+                v = v[:-2].rstrip() + "…" if not v.endswith("…") else v[:-3].rstrip() + "…"
+            if al == "r":
+                p.t(xs[i] + fr * w - pad, y, str(v), f, size, cor, "r")
+            elif al == "c":
+                p.t(xs[i] + fr * w / 2, y, str(v), f, size, cor, "c")
+            else:
+                p.t(xs[i] + pad, y, str(v), f, size, cor)
+        def cabecalho(y):
+            p.box(M, y - rh + 4, w, rh, 4, SOFT)
+            for i, (rot, fr, al) in enumerate(cols):
+                if al == "r":
+                    p.t(xs[i] + fr * w - 8, y - rh + 9, rot.upper(), "S", 6.8, MUTED, "r", tracking=0.5)
+                elif al == "c":
+                    p.t(xs[i] + fr * w / 2, y - rh + 9, rot.upper(), "S", 6.8, MUTED, "c", tracking=0.5)
+                else:
+                    p.t(xs[i] + 8, y - rh + 9, rot.upper(), "S", 6.8, MUTED, tracking=0.5)
+            return y - rh
+        self.precisa(rh * min(len(linhas) + 2, 5) + 6)
+        y = cabecalho(self.y)
+        for ln in linhas:
+            if y - rh < self.BASE + (rh + 4 if total else 0):
+                self.y = y
+                self.precisa(10000)            # força página nova
+                y = cabecalho(self.y)
+            y -= rh
+            for i, v in enumerate(ln):
+                cel(i, y + 5, v, "M" if i == 0 else "R", 9.5, INK if i == 0 else INK2)
+            p.linha(M, y + 1, W - M, HexColor("#ececf0"))
+        if total:
+            y -= rh + 2
+            p.box(M, y - 2, w, rh, 4, HexColor("#ececf0"))
+            for i, v in enumerate(total):
+                cel(i, y + 3.5, v, "B", 9.5, INK)
+        self.y = y - 14
+
+    def texto(self, txt, f="R", size=9.5, cor=INK2, lead=None, recuo=0):
+        lead = lead or size * 1.45
+        linhas = simpleSplit(txt, _F[f], size, W - 2 * M - recuo)
+        self.precisa(lead * len(linhas) + 4)
+        for l_ in linhas:
+            self.p.t(M + recuo, self.y - size, l_, f, size, cor)
+            self.y -= lead
+        self.y -= 4
+
+    def espaco(self, h):
+        self.y -= h
+
+
+def _num(v):
+    return pe.fmt_int(v)
+
+
+def gerar_pdf_vendedor(r, fotos=None, frase="", data_apuracao="", plano=None):
+    """PDF do vendedor: cada indicador em seção própria, mês a mês, área de atuação e Plano de Ação."""
+    fotos = fotos or {}
     buf = io.BytesIO()
     c = canvas.Canvas(buf, pagesize=A4)
     c.setTitle(f"Performance {rotulo_periodo(r)} — {r['nome']}")
     c.setAuthor("De Nigris · Gestão Comercial")
-    p = _P(c)
-    _pagina1(p, r, fotos or {}, data_apuracao)
-    c.showPage()
-    _pagina2(p, r, frase)
+    fx = _Fluxo(c, r)
+    p = fx.p
+    mt = r["metas"]
+    mensal = r.get("mensal") or []
+    mes_txt = lambda m: f"{pe.MESES[m['mes'].month]}/{m['mes'].year}"
+    um_mes = len(mensal) <= 1
+    T = (lambda linha: None if um_mes else linha)      # um mês só: a linha TOTAL seria repetida
+
+    # ── identidade (centralizada)
+    y = fx.y
+    d = 72
+    _foto(p, W / 2 - d / 2, y - d, d, fotos.get(r["chave"]), r["nome"])
+    p.t(W / 2, y - d - 26, r["nome"], "D", 22, INK, "c")
+    p.t(W / 2, y - d - 42, f"Vendedor(a) · Equipe {r['equipe']}", "M", 10, MUTED, "c")
+    y -= d + 58
+    # período e data de apuração
+    bw = 440
+    p.box(W / 2 - bw / 2, y - 42, bw, 42, 10, SOFT)
+    p.t(W / 2 - bw / 4, y - 15, "PERÍODO APURADO", "S", 6.8, MUTED, "c", tracking=0.8)
+    p.t(W / 2 - bw / 4, y - 32, rotulo_periodo(r), "B", 11.5, INK, "c")
+    p.t(W / 2 + bw / 4, y - 15, "DATA DA APURAÇÃO", "S", 6.8, MUTED, "c", tracking=0.8)
+    p.t(W / 2 + bw / 4, y - 32, data_apuracao or f"{_hoje():%d/%m/%Y}", "B", 11.5, INK, "c")
+    p.linha(W / 2, y - 34, W / 2, LINE)
+    y -= 56
+    # resumo geral (cartão preto com 3 números)
+    ch = 70
+    p.box(M, y - ch, W - 2 * M, ch, 14, INK)
+    cw = (W - 2 * M) / 3
+    resumo = [("METAS ATINGIDAS (GERAL)", f"{r['nota']}%"), ("VEÍCULOS VENDIDOS", _num(r["vendas"]) if not r.get("sem_fonte_vendas") else "—"),
+              ("FATURAMENTO NO PERÍODO", pe.brl(r["faturamento"]))]
+    for i, (a_, b_) in enumerate(resumo):
+        cx = M + cw * i + cw / 2
+        p.t(cx, y - 22, a_, "S", 6.8, HexColor("#a1a1a6"), "c", tracking=0.9)
+        p.t(cx, y - 52, b_, "D", 22 if i < 2 else 17, white, "c")
+        if i:
+            p.c.setStrokeColor(HexColor("#3a3a3c"))
+            p.c.line(M + cw * i, y - 14, M + cw * i, y - ch + 14)
+    fx.y = y - ch - 22
+
+    # ── 1. VENDAS
+    linhas = [[mes_txt(m), _num(m["vendas"]), _num(m["metas"].get("vendas") or 0) if m["metas"].get("vendas") else "—",
+               pe.brl(m["faturamento"], 2), _status_mes(m["vendas"], m["metas"].get("vendas"), m["em_andamento"])] for m in mensal]
+    tot = ["TOTAL", _num(r["vendas"]), _num(mt["vendas"]) if mt.get("vendas") else "—", pe.brl(r["faturamento"], 2),
+           _status_mes(r["vendas"], mt.get("vendas"), False)]
+    fx.secao("1 · Vendas", "veículos vendidos", 17 * (len(linhas) + 2))
+    fx.tabela([("Mês", .26, "l"), ("Realizado", .14, "c"), ("Meta", .12, "c"), ("Faturamento", .24, "r"), ("Status", .24, "l")], linhas, T(tot))
+
+    # ── 2. VISITAS / CHECK-INS
+    def pct(a_, b_):
+        return f"{a_ / b_:.0%}" if b_ else "—"
+    linhas = [[mes_txt(m), _num(m["visitas"]), _num(m["metas"].get("visitas")) if m["metas"].get("visitas") else "—",
+               pct(m["visitas"], m["metas"].get("visitas")), _status_mes(m["visitas"], m["metas"].get("visitas"), m["em_andamento"])] for m in mensal]
+    tot = ["TOTAL", _num(r["visitas"]), _num(mt["visitas"]) if mt.get("visitas") else "—", pct(r["visitas"], mt.get("visitas")), _status_mes(r["visitas"], mt.get("visitas"), False)]
+    fx.secao("2 · Visitas / Check-ins", "visitas presenciais registradas no CIMBB", 17 * (len(linhas) + 2))
+    fx.tabela([("Mês", .26, "l"), ("Realizado", .14, "c"), ("Meta", .12, "c"), ("% da meta", .24, "r"), ("Status", .24, "l")], linhas, T(tot))
+    if r.get("checkins_loja"):
+        fx.texto(f"{r['checkins_loja']} check-in(s) feitos na própria loja (Av. Dr. Rudge Ramos) não foram contados.", "R", 8, MUTED)
+
+    # ── 3. CONSÓRCIO
+    linhas = [[mes_txt(m), _num(m["consorcio"]), _num(m["metas"].get("consorcio")) if m["metas"].get("consorcio") else "—",
+               pe.brl(m["consorcio_valor"], 2) if m["consorcio_valor"] else "—",
+               _status_mes(m["consorcio"], m["metas"].get("consorcio"), m["em_andamento"])] for m in mensal]
+    tot = ["TOTAL", _num(r["consorcio"]), _num(mt["consorcio"]) if mt.get("consorcio") else "—",
+           pe.brl(r["consorcio_valor"], 2) if r["consorcio_valor"] else "—", _status_mes(r["consorcio"], mt.get("consorcio"), False)]
+    fx.secao("3 · Consórcio", "cotas vendidas (Mercabenco)", 17 * (len(linhas) + 2))
+    fx.tabela([("Mês", .26, "l"), ("Cotas", .14, "c"), ("Meta", .12, "c"), ("Valor", .24, "r"), ("Status", .24, "l")], linhas, T(tot))
+
+    # ── 4. PROSPECÇÃO (informativo)
+    tem_meta_p = bool(mt.get("prospeccao"))
+    if tem_meta_p:
+        linhas = [[mes_txt(m), _num(m["prospeccao"]), _num(m["metas"].get("prospeccao")),
+                   _status_mes(m["prospeccao"], m["metas"].get("prospeccao"), m["em_andamento"])] for m in mensal]
+        tot = ["TOTAL", _num(r["prospeccao"]), _num(mt["prospeccao"]), _status_mes(r["prospeccao"], mt.get("prospeccao"), False)]
+        cols = [("Mês", .26, "l"), ("Clientes novos", .26, "c"), ("Meta", .24, "c"), ("Status", .24, "l")]
+    else:
+        linhas = [[mes_txt(m), _num(m["prospeccao"])] for m in mensal]
+        tot = ["TOTAL", _num(r["prospeccao"])]
+        cols = [("Mês", .26, "l"), ("Clientes novos visitados", .74, "c")]
+    fx.secao("4 · Prospecção", "1ª visita a clientes fora da carteira" + ("" if tem_meta_p else " · informativo"), 17 * (len(linhas) + 2))
+    fx.tabela(cols, linhas, T(tot))
+
+    # ── 5. LEADS DO SDR
+    linhas = [[mes_txt(m), _num(m["leads"]), _num(m["leads_vendidos"])] for m in mensal]
+    tot = ["TOTAL", _num(sum(m["leads"] for m in mensal)), _num(sum(m["leads_vendidos"] for m in mensal))]
+    fx.secao("5 · Leads do SDR", f"{r['leads_abertos']} em aberto hoje  ·  {r['leads_parados_15d']} sem retorno há +15 dias", 17 * (len(linhas) + 2))
+    fx.tabela([("Mês", .26, "l"), ("Recebidos", .37, "c"), ("Viraram venda", .37, "c")], linhas, T(tot))
+    if r["leads_abertos_lista"]:
+        fx.precisa(17 * 7 + 20)
+        fx.texto("Leads aguardando seu retorno (mais antigos primeiro):", "S", 9, INK)
+        fx.tabela([("Cliente", .28, "l"), ("Empresa", .36, "l"), ("Telefone", .22, "l"), ("Dias", .14, "c")],
+                  [[l["cliente"] or "—", (l["empresa"] or "—")[:34], l["telefone"] or "—", l["dias"]] for l in r["leads_abertos_lista"][:5]])
+
+    # ── 6. SUA ÁREA DE ATUAÇÃO
+    mk = r.get("mercado") or {}
+    if mk:
+        # Período curto sofre com o atraso do emplacamento (vende hoje, emplaca semanas depois): usa 12 meses.
+        longo = r.get("n_meses", 1) >= 3
+        tot_a, dn_a = (mk["area_mes"], mk["dn_mes"]) if longo else (mk["area_12m"], mk["dn_12m"])
+        janela = "no período" if longo else "nos últimos 12 meses"
+        fora = tot_a - dn_a
+        base = mk.get("base_ate")
+        fx.secao("6 · Sua área de atuação", "emplacamentos na sua região" + (f" · base até {base:%d/%m/%Y}" if hasattr(base, "strftime") else ""), 150)
+        bh = 74
+        fx.precisa(bh + 10)
+        y = fx.y
+        p.box(M, y - bh, W - 2 * M, bh, 12, HexColor("#fff2f1"))
+        p.t(W / 2, y - 24, f"{_num(fora)} de {_num(tot_a)} veículos emplacados na sua área {janela}", "B", 13, INK, "c")
+        p.t(W / 2, y - 42, "foram comprados em OUTRAS concessionárias. O cliente está comprando — e não é com a gente.", "S", 10, HexColor("#c4161c"), "c")
+        p.t(W / 2, y - 60, f"Com a De Nigris: {_num(dn_a)} ({(dn_a / tot_a if tot_a else 0):.1%})".replace(".", ",")
+            + "  ·  As vendas mais recentes podem ainda não ter emplacado.", "M", 8.5, INK2, "c")
+        fx.y = y - bh - 12
+        conc = mk.get("concorrentes_mes") if longo else mk.get("concorrentes_12m")
+        if conc:
+            fx.texto(f"Quem mais vendeu na sua área {janela}: " + ", ".join(f"{k} ({v})" for k, v in conc.items()), "R", 8.5, INK2)
+        if mk.get("perdidos"):
+            fx.precisa(17 * 8 + 20)
+            fx.texto(f"Clientes da SUA carteira que compraram na concorrência (últimos 12 meses): {mk['cart_conc_n']} clientes, {mk['cart_conc_veic']} veículos.", "S", 9, INK)
+            fmt_d = lambda d_: d_.strftime("%m/%Y") if hasattr(d_, "strftime") else "—"
+            fx.tabela([("Cliente", .44, "l"), ("Comprou na", .32, "l"), ("Veículos", .11, "c"), ("Última", .13, "c")],
+                      [[x["nome"].title()[:44], x["conc"], x["veic"], fmt_d(x["ult"])] for x in mk["perdidos"][:6]])
+
+    # ── atenção (o que se repete)
+    sin = (r.get("recorrencia") or {}).get("sinais", [])[:4]
+    if sin:
+        fx.secao("Atenção · isso vem se repetindo", "", 20 + 16 * len(sin))
+        for s_ in sin:
+            fx.precisa(16)
+            p.dot(M + 8, fx.y - 6.5, VERM if s_["grave"] else AMBAR, 3.5)
+            p.t(M + 18, fx.y - 10, s_["texto"], "S", 9.5, INK)
+            fx.y -= 16
+        fx.espaco(10)
+
+    # ── PLANO DE AÇÃO
+    itens = [l_.strip(" -•\t") for l_ in (plano if plano is not None else plano_padrao(r)).splitlines() if l_.strip(" -•\t")]
+    fx.secao("Plano de ação", "combinado com o gestor", 40 + 26 * max(1, len(itens)))
+    if not itens:
+        fx.texto("Sem ações registradas para este período.", "R", 10, MUTED)
+    for i, it in enumerate(itens, 1):
+        linhas_ = simpleSplit(it, _F["M"], 10.5, W - 2 * M - 46)
+        h = 14 + 14 * len(linhas_)
+        fx.precisa(h + 6)
+        y = fx.y
+        p.box(M, y - h, W - 2 * M, h, 9, CARD, LINE)
+        p.c.setFillColor(INK)
+        p.c.circle(M + 17, y - h / 2, 8.5, fill=1, stroke=0)
+        p.t(M + 17, y - h / 2 - 3.2, str(i), "B", 9, white, "c")
+        yy = y - 16.5
+        for l_ in linhas_:
+            p.t(M + 34, yy, l_, "M", 10.5, INK)
+            yy -= 14
+        fx.y = y - h - 6
+    if frase:
+        fx.espaco(8)
+        fx.texto(frase, "M", 8.5, MUTED)
     c.showPage()
     c.save()
     return buf.getvalue()

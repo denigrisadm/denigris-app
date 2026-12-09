@@ -17,10 +17,13 @@ MESES_CURTO = {k: v[:3] for k, v in MESES.items()}
 
 DEFAULT_CFG = {
     "pesos": {"visitas": 50, "prospeccao": 50, "vendas": 70, "consorcio": 30, "esforco_na_nota": 50},
-    "metas_padrao": {"vendas": 3, "visitas": 48, "consorcio": 1, "prospeccao": 3},
+    # prospecção sem meta: o número é uma aproximação (1ª visita fora da carteira), não o cadastro do CIMBB
+    "metas_padrao": {"vendas": 3, "visitas": 48, "consorcio": 1, "prospeccao": 0},
+    # check-ins nestes endereços não contam (a própria loja)
+    "enderecos_excluidos": ["AV DR RUDGE RAMOS"],
     # Acordo de Metas 2026: Caminhão 72 veículos/ano, 12 cotas/ano, 12 check-ins/semana (576/ano);
     # Van 4 veículos/mês, 1 cota/mês, 20 visitas/semana com 70% presenciais (≈14/semana), 4 clientes novos/mês.
-    "metas_equipe": {"Caminhão": {"vendas": 6, "visitas": 48, "consorcio": 1, "prospeccao": 3},
+    "metas_equipe": {"Caminhão": {"vendas": 3, "visitas": 48, "consorcio": 1, "prospeccao": 0},
                      "Van": {"vendas": 4, "visitas": 56, "consorcio": 1, "prospeccao": 4}},
     "equipes": {"Caminhão": {"gestor_nome": "Wagner Marcelino", "gestor_email": ""},
                 "Van": {"gestor_nome": "Nina (Aparecida Barbato)", "gestor_email": ""}},
@@ -330,6 +333,7 @@ def ler_checkins(fonte):
         "data": _datas(df[c_dt]),
         "cliente": df[_col(df, "Cliente")].astype(str).str.strip(),
         "cnpj": df[_col(df, "CNPJ")].map(so_digitos),
+        "endereco": df[_col(df, "Endereço", "Endereco")].astype(str) if _col(df, "Endereço", "Endereco") else "",
     })
     # Check-in sem CNPJ = cliente não selecionado no CIMBB (hábito do vendedor, não falha do sistema).
     # O nome do cliente vira a chave para não perder a visita.
@@ -339,6 +343,27 @@ def ler_checkins(fonte):
     out.loc[sem, "cnpj"] = out.loc[sem, "nome_key"]
     out = out[out["cnpj"] != "N:"]
     return out[out["data"].notna()].reset_index(drop=True)
+
+
+_RX_RUA = r"\b(AV|AVENIDA)\s+(DR|DOUTOR)\s+"
+
+
+def marcar_loja(ck, enderecos):
+    """Marca check-ins feitos na própria loja (ex.: Av. Dr. Rudge Ramos, SBC): não contam como visita."""
+    if ck is None or len(ck) == 0 or "endereco" not in ck:
+        return ck
+    ck = ck.copy()
+    end = ck["endereco"].map(norm)
+    m = pd.Series(False, index=ck.index)
+    for e in enderecos or []:
+        alvo = norm(e)
+        alvo_rx = re.sub(r"^(AV|AVENIDA)\s+(DR|DOUTOR)\s+", "", alvo)
+        if alvo_rx != alvo:     # "AV DR X" casa com AV/AVENIDA + DR/DOUTOR + X
+            m |= end.str.contains(_RX_RUA + re.escape(alvo_rx) + r"\b", regex=True)
+        else:
+            m |= end.str.contains(re.escape(alvo), regex=True)
+    ck["na_loja"] = m
+    return ck
 
 
 def ler_leads(fonte):
@@ -469,6 +494,11 @@ def calcular(per, vendedores_cfg, cfg, vendas, consorcio, checkins, leads, merca
 
         # visitas / prospecção
         ck = checkins[checkins["vendedor"] == chave] if checkins is not None and not checkins.empty else _vazio(data=["data"], txt=["cnpj", "cliente", "nome_key"], boo=["sem_cnpj"])
+        if "na_loja" in ck:
+            r["checkins_loja"] = int(((ck["data"] >= ini) & (ck["data"] <= fim) & ck["na_loja"]).sum())
+            ck = ck[~ck["na_loja"]]
+        else:
+            r["checkins_loja"] = 0
         ck_m = ck[(ck["data"] >= ini) & (ck["data"] <= fim)]
         _ant = ck[ck["data"] < ini]
         antes = set(_ant["cnpj"]) | set(_ant.get("nome_key", pd.Series(dtype=str)))
@@ -507,6 +537,30 @@ def calcular(per, vendedores_cfg, cfg, vendas, consorcio, checkins, leads, merca
         r["leads_abertos_lista"] = ab[["cliente", "empresa", "telefone", "segmento", "dias"]].head(10).to_dict("records") if len(ab) else []
         perd = ld_a[ld_a["situacao"] == "perdido"]
         r["motivos_perda"] = perd["motivo_perda"].replace("", "Sem motivo informado").value_counts().head(3).to_dict() if len(perd) else {}
+
+        # mês a mês dentro do período (para as tabelas do PDF)
+        mm = metas_de(v, cfg)
+        mm = {k: (None if (k in sem_dados or (k == "vendas" and sem_fonte_vendas)) else x) for k, x in mm.items()}
+        mensal = []
+        for i in range(n_meses):
+            p_ = ini_per + i
+            a_, b_ = p_.start_time, p_.end_time
+            vdm = vd[(vd["data"] >= a_) & (vd["data"] <= b_)]
+            csm = cs[cs["mes"] == p_]
+            ckm = ck[(ck["data"] >= a_) & (ck["data"] <= b_)]
+            ant_ = ck[ck["data"] < a_]
+            antes_ = set(ant_["cnpj"]) | set(ant_.get("nome_key", pd.Series(dtype=str)))
+            nk_ = ckm["nome_key"] if "nome_key" in ckm else ckm["cnpj"]
+            nov_ = ckm[~ckm["cnpj"].isin(antes_) & ~nk_.isin(antes_) & ~ckm["cnpj"].isin(cart) & ~nk_.isin(cart)]
+            ldm = ld[(ld["data"] >= a_) & (ld["data"] <= b_)]
+            em_and = ritmo_do_mes(p_, hoje) < 1
+            mensal.append({"mes": p_, "em_andamento": em_and, "metas": mm,
+                           "vendas": len(vdm), "faturamento": float(vdm["valor"].sum()) if len(vdm) else 0.0,
+                           "visitas": len(ckm), "consorcio": int(csm["qt"].sum()) if len(csm) else 0,
+                           "consorcio_valor": float(csm["valor"].sum()) if len(csm) else 0.0,
+                           "prospeccao": int(nov_["cnpj"].nunique()), "leads": len(ldm),
+                           "leads_vendidos": int((ldm["situacao"] == "vendido").sum()) if len(ldm) else 0})
+        r["mensal"] = mensal
 
         # mercado (informativo)
         r["mercado"] = mercado.get(chave)
@@ -556,7 +610,6 @@ INDICADORES = {
     "visitas": "abaixo da meta de visitas",
     "consorcio": "sem bater a meta de consórcio",
     "prospeccao": "sem bater a meta de prospecção",
-    "checkin": "com check-in fora do padrão (sem CNPJ)",
 }
 
 
@@ -687,13 +740,6 @@ def diagnosticar(r, todos):
     elif m.get("visitas") and r["visitas"] >= m["visitas"]:
         ok.append(f"Visitas: {r['visitas']} no mês, meta de {m['visitas']} batida.")
 
-    # check-in fora do padrão
-    if r["visitas"] >= 5 and r["checkin_sem_cnpj"] >= 0.3:
-        al.append({"peso": 85 + 10 * seq.get("checkin", 0), "titulo": f"{r['checkin_sem_cnpj']:.0%} dos check-ins sem CNPJ",
-                   "texto": "O cliente não foi selecionado no CIMBB na hora do check-in. Sem o CNPJ, a visita não entra no histórico do cliente "
-                            "e a gestão não consegue medir a cobertura da sua carteira." + serie("checkin"),
-                   "acao": "Em toda visita, selecionar o cliente cadastrado (com CNPJ) antes de fazer o check-in."})
-
     # olhando a própria área?
     d_ac = r.get("dias_sem_acesso")
     if d_ac is not None and d_ac >= 30:
@@ -788,6 +834,8 @@ def calcular_mercado(chave, per, df_emp, df_cart_v, univ, is_denigris, visitados
     out["area_12m"], out["dn_12m"] = len(u12), int(dn_12.sum())
     out["share_12m"] = out["dn_12m"] / out["area_12m"] if out["area_12m"] else None
     out["concorrentes_mes"] = um[~dn_m]["Concessionário"].astype(str).str.title().str[:30].value_counts().head(3).to_dict()
+    out["concorrentes_12m"] = u12[~dn_12]["Concessionário"].astype(str).str.title().str[:30].value_counts().head(3).to_dict()
+    out["base_ate"] = df_emp[dcol].max()
 
     cart = set(df_cart_v["CNPJ_NORM"].dropna().astype(str)) if df_cart_v is not None and len(df_cart_v) else set()
     vis = set(visitados_90d)
