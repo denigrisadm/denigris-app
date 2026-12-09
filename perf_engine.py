@@ -393,6 +393,22 @@ def _status(real, meta, ritmo):
     return ("atencao", "Quase lá") if real >= meta * 0.8 else ("alerta", "Abaixo da meta")
 
 
+def _vazio(data=(), mes=(), num=(), txt=(), boo=()):
+    """Tabela vazia com os tipos certos (senão .dt quebra quando a fonte ainda não foi enviada)."""
+    cols = {}
+    for c in data:
+        cols[c] = pd.Series(dtype="datetime64[ns]")
+    for c in mes:
+        cols[c] = pd.Series(dtype="period[M]")
+    for c in num:
+        cols[c] = pd.Series(dtype="float64")
+    for c in txt:
+        cols[c] = pd.Series(dtype="object")
+    for c in boo:
+        cols[c] = pd.Series(dtype="bool")
+    return pd.DataFrame(cols)
+
+
 def metas_de(v, cfg):
     eq = (cfg.get("metas_equipe") or {}).get(v.get("equipe", "Caminhão")) or cfg["metas_padrao"]
     return {**cfg["metas_padrao"], **eq, **{k: x for k, x in (v.get("metas") or {}).items() if x not in (None, "")}}
@@ -424,7 +440,7 @@ def calcular(per, vendedores_cfg, cfg, vendas, consorcio, checkins, leads, merca
         metas = r["metas"]
 
         # vendas
-        vd = vendas[vendas["vendedor"] == chave] if vendas is not None and not vendas.empty else pd.DataFrame(columns=["data", "valor"])
+        vd = vendas[vendas["vendedor"] == chave] if vendas is not None and not vendas.empty else _vazio(data=["data"], num=["valor"], txt=["cliente", "modelo"])
         vd_m = vd[(vd["data"] >= ini) & (vd["data"] <= fim)]
         r["vendas"] = len(vd_m)
         r["faturamento"] = float(vd_m["valor"].sum()) if len(vd_m) else 0.0
@@ -433,7 +449,7 @@ def calcular(per, vendedores_cfg, cfg, vendas, consorcio, checkins, leads, merca
         r["serie_vendas"] = [int(((vd["data"] >= p.start_time) & (vd["data"] <= p.end_time)).sum()) if len(vd) else 0 for p in seis]
 
         # consórcio
-        cs = consorcio[consorcio["vendedor"] == chave] if consorcio is not None and not consorcio.empty else pd.DataFrame(columns=["mes", "qt", "valor"])
+        cs = consorcio[consorcio["vendedor"] == chave] if consorcio is not None and not consorcio.empty else _vazio(mes=["mes"], num=["qt", "valor"])
         cs_m = cs[(cs["mes"] >= ini_per) & (cs["mes"] <= per)]
         r["consorcio"] = int(cs_m["qt"].sum()) if len(cs_m) else 0
         r["consorcio_valor"] = float(cs_m["valor"].sum()) if len(cs_m) else 0.0
@@ -442,7 +458,7 @@ def calcular(per, vendedores_cfg, cfg, vendas, consorcio, checkins, leads, merca
         r["consorcio_ano"] = int(cs[(cs["mes"].dt.year == per.year) & (cs["mes"] <= per)]["qt"].sum()) if len(cs) else 0
 
         # visitas / prospecção
-        ck = checkins[checkins["vendedor"] == chave] if checkins is not None and not checkins.empty else pd.DataFrame(columns=["data", "cnpj", "cliente"])
+        ck = checkins[checkins["vendedor"] == chave] if checkins is not None and not checkins.empty else _vazio(data=["data"], txt=["cnpj", "cliente", "nome_key"], boo=["sem_cnpj"])
         ck_m = ck[(ck["data"] >= ini) & (ck["data"] <= fim)]
         _ant = ck[ck["data"] < ini]
         antes = set(_ant["cnpj"]) | set(_ant.get("nome_key", pd.Series(dtype=str)))
@@ -465,7 +481,7 @@ def calcular(per, vendedores_cfg, cfg, vendas, consorcio, checkins, leads, merca
         r["visitas_por_venda"] = (v6 / s6) if s6 else None
 
         # leads do SDR
-        ld = leads[leads["vendedor"] == chave] if leads is not None and not leads.empty else pd.DataFrame(columns=["data", "situacao"])
+        ld = leads[leads["vendedor"] == chave] if leads is not None and not leads.empty else _vazio(data=["data"], txt=["situacao", "cliente", "empresa", "telefone", "segmento", "motivo_perda"])
         ld_m = ld[(ld["data"] >= ini) & (ld["data"] <= fim)]
         ld_a = ld[(ld["data"].dt.year == per.year) & (ld["data"] <= fim)]
         r["leads_mes"] = len(ld_m)
