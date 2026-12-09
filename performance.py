@@ -175,14 +175,18 @@ def carregar_cfg(ctx):
         chave = pe.norm(chave)
         if chave and chave not in vend:
             vend[chave] = {"nome": nome_exib, "equipe": "Caminhão", "email": "", "ativo": True, "metas": {},
-                           "aliases": pe.SEED_ALIASES.get(chave, [])}
+                           "aliases": pe.aliases_padrao(chave)}
+    for chave, v in vend.items():     # completa apelidos conhecidos (grafias das planilhas) sem apagar os do gestor
+        extra = [x for x in pe.aliases_padrao(chave, v.get("nome", "")) if x not in (v.get("aliases") or [])]
+        if extra:
+            v["aliases"] = list(v.get("aliases") or []) + extra
     for u in []:                      # vendedores de Van ficam no app de Vans
         if u.get("perfil") != "vendedor":
             continue
         chave = pe.norm(u.get("consultor_key") or u.get("nome", ""))
         if chave and chave not in vend:
             vend[chave] = {"nome": str(u.get("nome", chave)).title(), "equipe": "Van", "email": "", "ativo": True,
-                           "metas": {}, "aliases": pe.SEED_ALIASES.get(chave, [])}
+                           "metas": {}, "aliases": pe.aliases_padrao(chave)}
     st.session_state.perf_cfg = cfg
     return cfg
 
@@ -482,8 +486,15 @@ def _limpo(r):
     return out
 
 
+VERSAO_CALC = 3   # suba quando uma correção mudar números já fechados (3 = apelidos da Simone corrigidos)
+
+
+def _snap_antigo(snap):
+    return snap is not None and (snap.get("versao", 0) < VERSAO_CALC or any("mensal" not in r for r in snap.get("res", {}).values()))
+
+
 def salvar_fechamento(ctx, per, calc, status, faltando):
-    snap = {"mes": str(per), "status": status, "faltando": faltando,
+    snap = {"mes": str(per), "status": status, "faltando": faltando, "versao": VERSAO_CALC,
             "gerado_em": _agora().strftime("%d/%m/%Y %H:%M"),
             "res": {k: _limpo(r) for k, r in calc["res"].items()}}
     b = json.dumps(snap, default=_enc, ensure_ascii=False).encode("utf-8")
@@ -520,7 +531,7 @@ def fechamento_automatico(ctx, cfg):
     if hoje < primeiro_dia_util(per + 1):
         return None
     snap = ler_fechamento(per)
-    formato_antigo = snap is not None and any("mensal" not in r for r in snap.get("res", {}).values())
+    formato_antigo = _snap_antigo(snap)
     if snap is not None and snap.get("status") == "final" and not formato_antigo:
         return {"per": per, "status": "final", "novo": False}
     calc, fontes, meta = calcular_tudo(ctx, cfg, per)
@@ -829,7 +840,7 @@ def render(ctx):
     equipe = EQUIPE_APP
 
     snap = ler_fechamento(per) if ini_per == per else None
-    if snap is not None and any("mensal" not in r for r in snap.get("res", {}).values()):
+    if _snap_antigo(snap):
         snap = None          # fechamento salvo no formato antigo: mostra ao vivo
     if snap is not None and not st.session_state.get(f"perf_live_{per}"):
         res = snap["res"]
@@ -1154,7 +1165,7 @@ def admin_fotos(ctx):
         msgs = []
         if True:
             cfg["vendedores"].setdefault(k, {"nome": ctx["users"][login_sel].get("nome", k), "equipe": "Caminhão", "metas": {},
-                                             "aliases": pe.SEED_ALIASES.get(k, []), "ativo": True})["email"] = email.strip()
+                                             "aliases": pe.aliases_padrao(k), "ativo": True})["email"] = email.strip()
             ok, err = salvar_cfg(ctx, cfg)
             msgs.append("e-mail salvo" if ok else f"e-mail: {err}")
         st.success(" · ".join(msgs) or "Nada para salvar.")

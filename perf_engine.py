@@ -129,6 +129,16 @@ def ritmo_do_mes(per, hoje=None):
 
 
 # ─────────────────────────── nomes ───────────────────────────
+def aliases_padrao(*nomes):
+    """Apelidos conhecidos de um vendedor, achados pelo nome em qualquer grafia (com/sem ponto, acento)."""
+    alvo = {norm(n) for n in nomes if n}
+    out = []
+    for k, al in SEED_ALIASES.items():
+        if norm(k) in alvo:
+            out += al
+    return out
+
+
 class ResolvedorNomes:
     """Liga as várias grafias de um vendedor (SGRIGNOLI/SGRINOLLI, SUSAN MARY…) à chave do app."""
 
@@ -136,7 +146,7 @@ class ResolvedorNomes:
         self.alias = {}      # alias normalizado → chave
         self.tokens = []     # (chave, tokens do alias)
         for chave, v in vendedores_cfg.items():
-            nomes = {chave, v.get("nome", "")} | set(v.get("aliases", []))
+            nomes = {chave, v.get("nome", "")} | set(v.get("aliases", [])) | set(aliases_padrao(chave, v.get("nome", "")))
             for n in nomes:
                 nn = norm(n)
                 if nn:
@@ -157,6 +167,11 @@ class ResolvedorNomes:
             for chave, a in self.tokens:
                 if len(t) >= 2 and len(a) >= 2 and t[0] == a[0] and (t[-1] in a or a[-1] in t):
                     cands.add(chave)
+            if not cands:   # sobrenome com erro de digitação (LIZIDATTI x LIVIDATTI)
+                for chave, a in self.tokens:
+                    if len(t) >= 2 and len(a) >= 2 and t[0] == a[0] and len(t[-1]) >= 5 and any(
+                            len(x) >= 5 and difflib.SequenceMatcher(None, t[-1], x).ratio() >= 0.85 for x in a[1:]):
+                        cands.add(chave)
             if len(cands) == 1:
                 r = cands.pop()
             else:
