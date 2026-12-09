@@ -176,6 +176,11 @@ def carregar_cfg(ctx):
         if chave and chave not in vend:
             vend[chave] = {"nome": nome_exib, "equipe": "Caminhão", "email": "", "ativo": True, "metas": {},
                            "aliases": pe.aliases_padrao(chave)}
+    for chave, v in vend.items():     # início no time e vendedor interno confirmados pelo gestor (só preenche se vazio)
+        if chave in pe.SEED_INICIO and not v.get("inicio") and not v.get("_inicio_editado"):
+            v["inicio"] = pe.SEED_INICIO[chave]
+        if chave in pe.SEED_INTERNOS and "interno" not in v:
+            v["interno"] = True
     for chave, v in vend.items():     # completa apelidos conhecidos (grafias das planilhas) sem apagar os do gestor
         extra = [x for x in pe.aliases_padrao(chave, v.get("nome", "")) if x not in (v.get("aliases") or [])]
         if extra:
@@ -486,7 +491,7 @@ def _limpo(r):
     return out
 
 
-VERSAO_CALC = 3   # suba quando uma correção mudar números já fechados (3 = apelidos da Simone corrigidos)
+VERSAO_CALC = 4   # suba quando uma correção mudar números já fechados (4 = início no time, interno, Suzan Ponce)
 
 
 def _snap_antigo(snap):
@@ -1009,13 +1014,16 @@ def render(ctx):
                 continue
             mt = v.get("metas") or {}
             linhas.append({"chave": k, "Nome": v.get("nome", k), "Equipe": v.get("equipe", "Caminhão"), "E-mail": v.get("email", ""),
-                           "Ativo": v.get("ativo", True), "Meta vendas": mt.get("vendas"), "Meta visitas": mt.get("visitas"),
+                           "Ativo": v.get("ativo", True), "Interno": bool(v.get("interno")), "Início (AAAA-MM)": v.get("inicio") or "",
+                           "Meta vendas": mt.get("vendas"), "Meta visitas": mt.get("visitas"),
                            "Meta consórcio": mt.get("consorcio"), "Meta prospecção": mt.get("prospeccao"),
                            "Apelidos": ", ".join(v.get("aliases", [])), "Foto": "✅" if fotos.get(k) else ""})
         ed = st.data_editor(pd.DataFrame(linhas), hide_index=True, use_container_width=True, num_rows="dynamic", key="perf_cad",
                             disabled=["Foto"], column_config={
                                 "chave": st.column_config.TextColumn("Chave (nome nas planilhas do app)"),
                                 "Equipe": st.column_config.SelectboxColumn(options=["Caminhão", "Seminovos", "Outra"]),
+                                "Interno": st.column_config.CheckboxColumn(help="Vendedor interno: sem meta de check-in e sem leads do SDR"),
+                                "Início (AAAA-MM)": st.column_config.TextColumn(help="Mês em que entrou no time; antes disso não há cobrança de meta"),
                                 **{c_: st.column_config.NumberColumn(min_value=0, step=1) for c_ in ["Meta vendas", "Meta visitas", "Meta consórcio", "Meta prospecção"]}})
         w1 = st.slider("Peso do esforço na nota (o resto é resultado)", 0, 100, int(cfg["pesos"]["esforco_na_nota"]), 5, key="perf_w")
         frase = st.text_input("Frase no rodapé do PDF e do e-mail", cfg.get("frase", FRASE_PADRAO), key="perf_frase")
@@ -1032,7 +1040,9 @@ def render(ctx):
                     continue
                 orig = cfg["vendedores"].get(k, {})
                 novos[k] = {**orig, "nome": l["Nome"] or k.title(), "equipe": l["Equipe"] or "Caminhão", "email": (l["E-mail"] or "").strip(),
-                            "ativo": bool(l["Ativo"]), "aliases": [a.strip().upper() for a in str(l["Apelidos"] or "").split(",") if a.strip()],
+                            "ativo": bool(l["Ativo"]), "interno": bool(l.get("Interno")),
+                            "inicio": (str(l.get("Início (AAAA-MM)") or "").strip()[:7] or None), "_inicio_editado": True,
+                            "aliases": [a.strip().upper() for a in str(l["Apelidos"] or "").split(",") if a.strip()],
                             "metas": {"vendas": num(l["Meta vendas"]), "visitas": num(l["Meta visitas"]),
                                       "consorcio": num(l["Meta consórcio"]), "prospeccao": num(l["Meta prospecção"])}}
             cfg["vendedores"], cfg["frase"] = novos, frase

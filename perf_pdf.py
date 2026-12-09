@@ -616,24 +616,30 @@ def _pdf_vendedor(r, fotos, frase, data_apuracao, plano, nivel):
         return f"{a_ / b_:.0%}" if b_ else "—"
     met = lambda m, k: m["metas"].get(k)
     tem_meta_p = bool(mt.get("prospeccao"))
+    interno = bool(r.get("interno"))
+    _n = [0]
+    def N(t):
+        _n[0] += 1
+        return f"{_n[0]} · {t}"
     leads_sub = f"{r['leads_abertos']} em aberto hoje  ·  {r['leads_parados_15d']} sem retorno há +15 dias"
 
     if um_mes:
         # ── um mês: cada indicador em largura total
         linhas = [[mes_txt(m), _num(m["vendas"]), _num(met(m, "vendas")) if met(m, "vendas") else "—",
                    pe.brl(m["faturamento"], 2), _status_mes(m["vendas"], met(m, "vendas"), m["em_andamento"])] for m in mensal]
-        fx.secao("1 · Vendas", "veículos vendidos", 17 * (len(linhas) + 2))
+        fx.secao(N("Vendas"), "veículos vendidos", 17 * (len(linhas) + 2))
         fx.tabela([("Mês", .26, "l"), ("Realizado", .14, "c"), ("Meta", .12, "c"), ("Faturamento", .24, "r"), ("Status", .24, "l")], linhas)
         linhas = [[mes_txt(m), _num(m["visitas"]), _num(met(m, "visitas")) if met(m, "visitas") else "—",
                    pct(m["visitas"], met(m, "visitas")), _status_mes(m["visitas"], met(m, "visitas"), m["em_andamento"])] for m in mensal]
-        fx.secao("2 · Visitas / Check-ins", "visitas presenciais registradas no CIMBB", 17 * (len(linhas) + 2))
-        fx.tabela([("Mês", .26, "l"), ("Realizado", .14, "c"), ("Meta", .12, "c"), ("% da meta", .24, "r"), ("Status", .24, "l")], linhas)
-        if r.get("checkins_loja"):
+        if not interno:
+            fx.secao(N("Visitas / Check-ins"), "visitas presenciais registradas no CIMBB", 17 * (len(linhas) + 2))
+            fx.tabela([("Mês", .26, "l"), ("Realizado", .14, "c"), ("Meta", .12, "c"), ("% da meta", .24, "r"), ("Status", .24, "l")], linhas)
+        if r.get("checkins_loja") and not interno:
             fx.texto(f"{r['checkins_loja']} check-in(s) feitos na própria loja (Av. Dr. Rudge Ramos) não foram contados.", "R", 8, MUTED)
         linhas = [[mes_txt(m), _num(m["consorcio"]), _num(met(m, "consorcio")) if met(m, "consorcio") else "—",
                    pe.brl(m["consorcio_valor"], 2) if m["consorcio_valor"] else "—",
                    _status_mes(m["consorcio"], met(m, "consorcio"), m["em_andamento"])] for m in mensal]
-        fx.secao("3 · Consórcio", "cotas vendidas (Mercabenco)", 17 * (len(linhas) + 2))
+        fx.secao(N("Consórcio"), "cotas vendidas (Mercabenco)", 17 * (len(linhas) + 2))
         fx.tabela([("Mês", .26, "l"), ("Cotas", .14, "c"), ("Meta", .12, "c"), ("Valor", .24, "r"), ("Status", .24, "l")], linhas)
         if tem_meta_p:
             linhas = [[mes_txt(m), _num(m["prospeccao"]), _num(met(m, "prospeccao")),
@@ -642,11 +648,12 @@ def _pdf_vendedor(r, fotos, frase, data_apuracao, plano, nivel):
         else:
             linhas = [[mes_txt(m), _num(m["prospeccao"])] for m in mensal]
             cols = [("Mês", .26, "l"), ("Clientes novos visitados", .74, "c")]
-        fx.secao("4 · Prospecção", "1ª visita a clientes fora da carteira" + ("" if tem_meta_p else " · informativo"), 17 * (len(linhas) + 2))
-        fx.tabela(cols, linhas)
-        linhas = [[mes_txt(m), _num(m["leads"]), _num(m["leads_vendidos"])] for m in mensal]
-        fx.secao("5 · Leads do SDR", leads_sub, 17 * (len(linhas) + 2))
-        fx.tabela([("Mês", .26, "l"), ("Recebidos", .37, "c"), ("Viraram venda", .37, "c")], linhas)
+        if not interno:
+            fx.secao(N("Prospecção"), "1ª visita a clientes fora da carteira" + ("" if tem_meta_p else " · informativo"), 17 * (len(linhas) + 2))
+            fx.tabela(cols, linhas)
+            linhas = [[mes_txt(m), _num(m["leads"]), _num(m["leads_vendidos"])] for m in mensal]
+            fx.secao(N("Leads do SDR"), leads_sub, 17 * (len(linhas) + 2))
+            fx.tabela([("Mês", .26, "l"), ("Recebidos", .37, "c"), ("Viraram venda", .37, "c")], linhas)
         n_leads, rh_l, fs_l = [5, 4, 3, 0][nivel], 16.5, 9.5
     else:
         # ── vários meses: compacto (vendas em largura total, demais indicadores lado a lado)
@@ -656,41 +663,44 @@ def _pdf_vendedor(r, fotos, frase, data_apuracao, plano, nivel):
                    pe.brl(m["faturamento"], 2), _status_mes(m["vendas"], met(m, "vendas"), m["em_andamento"])] for m in mensal]
         tot = ["TOTAL", _num(r["vendas"]), _num(mt["vendas"]) if mt.get("vendas") else "—", pe.brl(r["faturamento"], 2),
                _status_mes(r["vendas"], mt.get("vendas"), False)]
-        fx.secao("1 · Vendas", "veículos vendidos", RH * (len(linhas) + 3))
+        fx.secao(N("Vendas"), "veículos vendidos", RH * (len(linhas) + 3))
         fx.tabela([("Mês", .26, "l"), ("Realizado", .14, "c"), ("Meta", .12, "c"), ("Faturamento", .24, "r"), ("Status", .24, "l")],
                   linhas, tot, rh=RH, fs=FS)
-        ck = ("2 · Check-ins", "visitas no CIMBB",
+        ck = None if interno else (N("Check-ins"), "visitas no CIMBB",
               [("Mês", .19, "l"), ("Feitos", .15, "c"), ("Meta", .14, "c"), ("%", .14, "c"), ("Status", .38, "l")],
               [[mc(m), _num(m["visitas"]), _num(met(m, "visitas")) if met(m, "visitas") else "—", pct(m["visitas"], met(m, "visitas")),
                 _status_mes(m["visitas"], met(m, "visitas"), m["em_andamento"])] for m in mensal],
               ["TOTAL", _num(r["visitas"]), _num(mt["visitas"]) if mt.get("visitas") else "—", pct(r["visitas"], mt.get("visitas")),
                _status_mes(r["visitas"], mt.get("visitas"), False)])
-        cs = ("3 · Consórcio", "cotas Mercabenco",
+        cs = (N("Consórcio"), "cotas Mercabenco",
               [("Mês", .19, "l"), ("Cotas", .12, "c"), ("Meta", .11, "c"), ("Valor", .23, "r"), ("Status", .35, "l")],
               [[mc(m), _num(m["consorcio"]), _num(met(m, "consorcio")) if met(m, "consorcio") else "—",
                 _mil(m["consorcio_valor"]),
                 _status_mes(m["consorcio"], met(m, "consorcio"), m["em_andamento"])] for m in mensal],
               ["TOTAL", _num(r["consorcio"]), _num(mt["consorcio"]) if mt.get("consorcio") else "—",
                _mil(r["consorcio_valor"]), _status_mes(r["consorcio"], mt.get("consorcio"), False)])
-        fx.lado_a_lado([ck, cs], rh=RH, fs=FS)
-        if r.get("checkins_loja"):
+        fx.lado_a_lado([cs] if interno else [ck, cs], rh=RH, fs=FS)
+        if r.get("checkins_loja") and not interno:
             fx.texto(f"{r['checkins_loja']} check-in(s) feitos na própria loja (Av. Dr. Rudge Ramos) não foram contados.", "R", 7.5, MUTED)
-        if tem_meta_p:
-            pr = ("4 · Prospecção", "fora da carteira",
-                  [("Mês", .28, "l"), ("Novos", .2, "c"), ("Meta", .16, "c"), ("Status", .36, "l")],
-                  [[mc(m), _num(m["prospeccao"]), _num(met(m, "prospeccao")), _status_mes(m["prospeccao"], met(m, "prospeccao"), m["em_andamento"])] for m in mensal],
-                  ["TOTAL", _num(r["prospeccao"]), _num(mt["prospeccao"]), _status_mes(r["prospeccao"], mt.get("prospeccao"), False)])
-        else:
-            pr = ("4 · Prospecção", "informativo",
-                  [("Mês", .4, "l"), ("Clientes novos visitados", .6, "c")],
-                  [[mc(m), _num(m["prospeccao"])] for m in mensal], ["TOTAL", _num(r["prospeccao"])])
-        ld = ("5 · Leads do SDR", f"{r['leads_abertos']} em aberto",
-              [("Mês", .3, "l"), ("Recebidos", .35, "c"), ("Viraram venda", .35, "c")],
-              [[mc(m), _num(m["leads"]), _num(m["leads_vendidos"])] for m in mensal],
-              ["TOTAL", _num(sum(m["leads"] for m in mensal)), _num(sum(m["leads_vendidos"] for m in mensal))])
-        fx.lado_a_lado([pr, ld], rh=RH, fs=FS)
+        if not interno:
+            if tem_meta_p:
+                pr = (N("Prospecção"), "fora da carteira",
+                      [("Mês", .28, "l"), ("Novos", .2, "c"), ("Meta", .16, "c"), ("Status", .36, "l")],
+                      [[mc(m), _num(m["prospeccao"]), _num(met(m, "prospeccao")), _status_mes(m["prospeccao"], met(m, "prospeccao"), m["em_andamento"])] for m in mensal],
+                      ["TOTAL", _num(r["prospeccao"]), _num(mt["prospeccao"]), _status_mes(r["prospeccao"], mt.get("prospeccao"), False)])
+            else:
+                pr = (N("Prospecção"), "informativo",
+                      [("Mês", .4, "l"), ("Clientes novos visitados", .6, "c")],
+                      [[mc(m), _num(m["prospeccao"])] for m in mensal], ["TOTAL", _num(r["prospeccao"])])
+            ld = (N("Leads do SDR"), f"{r['leads_abertos']} em aberto",
+                  [("Mês", .3, "l"), ("Recebidos", .35, "c"), ("Viraram venda", .35, "c")],
+                  [[mc(m), _num(m["leads"]), _num(m["leads_vendidos"])] for m in mensal],
+                  ["TOTAL", _num(sum(m["leads"] for m in mensal)), _num(sum(m["leads_vendidos"] for m in mensal))])
+            fx.lado_a_lado([pr, ld], rh=RH, fs=FS)
         n_leads, rh_l, fs_l = [3, 2, 0, 0][nivel], RH, FS
-    if r["leads_abertos_lista"] and not n_leads:
+    if interno:
+        fx.texto("Vendedor(a) interno(a): cobrado(a) por vendas e consórcio. Check-in e leads do SDR não se aplicam.", "R", 8, MUTED)
+    elif r["leads_abertos_lista"] and not n_leads:
         l0 = r["leads_abertos_lista"][0]
         fx.texto(f"{r['leads_parados_15d']} leads sem retorno há +15 dias. O mais antigo: {l0['cliente'] or l0['empresa'] or '—'}"
                  f" ({l0['dias']} dias). Lista completa no app.", "S", 8.5, INK)
@@ -710,7 +720,7 @@ def _pdf_vendedor(r, fotos, frase, data_apuracao, plano, nivel):
         janela = "no período" if longo else "nos últimos 12 meses"
         fora = tot_a - dn_a
         base = mk.get("base_ate")
-        fx.secao("6 · Sua área de atuação", "emplacamentos na sua região" + (f" · base até {base:%d/%m/%Y}" if hasattr(base, "strftime") else ""), 150)
+        fx.secao(N("Sua área de atuação"), "emplacamentos na sua região" + (f" · base até {base:%d/%m/%Y}" if hasattr(base, "strftime") else ""), 150)
         bh = 74 if um_mes else 66
         fx.precisa(bh + 10)
         y = fx.y

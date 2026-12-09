@@ -35,9 +35,14 @@ DEFAULT_CFG = {
     "vendedores": {},
 }
 
+# Confirmado pelo gestor em 09/12/2026: início no time (meses antes não têm meta) e vendedores internos
+# (sem check-in nem leads do SDR: cobrados só por vendas e consórcio).
+SEED_INICIO = {"EDUARDO GARBIM": "2026-09", "REGIANE INAMORATO": "2026-06"}
+SEED_INTERNOS = {"SIMONE A TAUBER LIVIDATTI"}
+
 # Apelidos encontrados nas fontes reais (análise de 08/12/2026). O gestor edita na aba Cadastro.
 SEED_ALIASES = {
-    "SUZAN ODA": ["SUSAN MARY", "SODA", "SODAVENDAS"],
+    "SUZAN ODA": ["SUSAN MARY", "SODA", "SODAVENDAS", "SUZAN PONCE", "SPONCE"],
     "LEONARDO CARNEIRO": ["LEONARDO NETTO", "LCARNEIRO"],
     "SIMONE A. TAUBER LIVIDATTI": ["SIMONE LIZIDATTI", "SIMONE TAUBER", "SIMONE LIVIDATTI", "STAUBER", "SLIZIDATTI"],
     "PAULO CESAR LAMEU": ["PAULO LAMEU", "PLAMEU"],
@@ -451,7 +456,18 @@ def _vazio(data=(), mes=(), num=(), txt=(), boo=()):
 
 def metas_de(v, cfg):
     eq = (cfg.get("metas_equipe") or {}).get(v.get("equipe", "Caminhão")) or cfg["metas_padrao"]
-    return {**cfg["metas_padrao"], **eq, **{k: x for k, x in (v.get("metas") or {}).items() if x not in (None, "")}}
+    m = {**cfg["metas_padrao"], **eq, **{k: x for k, x in (v.get("metas") or {}).items() if x not in (None, "")}}
+    if v.get("interno"):                     # vendedor interno: não faz visita nem recebe lead
+        m["visitas"], m["prospeccao"] = None, None
+    return m
+
+
+def inicio_de(v):
+    """Mês de início do vendedor no time (pd.Period) ou None."""
+    try:
+        return pd.Period(str(v.get("inicio")), freq="M") if v.get("inicio") else None
+    except Exception:
+        return None
 
 
 def calcular(per, vendedores_cfg, cfg, vendas, consorcio, checkins, leads, mercado=None,
@@ -486,7 +502,12 @@ def calcular(per, vendedores_cfg, cfg, vendas, consorcio, checkins, leads, merca
         metas = {k: (None if k in sem_dados else x) for k, x in metas.items()}
         r = {"chave": chave, "nome": v.get("nome") or chave.title(), "equipe": v.get("equipe", "Caminhão"),
              "email": v.get("email", ""), "periodo": per, "periodo_ini": ini_per, "n_meses": n_meses, "ritmo": ritmo,
-             "metas_mes": dict(metas), "metas": {k: (x * n_meses if x else x) for k, x in metas.items()}}
+             "metas_mes": dict(metas), "interno": bool(v.get("interno")), "inicio": inicio_de(v),
+             "metas": {k: (x * n_meses if x else x) for k, x in metas.items()}}
+        iv = inicio_de(v)
+        if iv is not None and iv > ini_per:          # entrou no time no meio do período: só cobra os meses dele
+            n_at = max(0, (per - iv).n + 1)
+            r["metas"] = {k: (x * n_at if x and n_at else None) for k, x in r["metas_mes"].items()}
         metas = r["metas"]
 
         # vendas
@@ -569,7 +590,9 @@ def calcular(per, vendedores_cfg, cfg, vendas, consorcio, checkins, leads, merca
             nov_ = ckm[~ckm["cnpj"].isin(antes_) & ~nk_.isin(antes_) & ~ckm["cnpj"].isin(cart) & ~nk_.isin(cart)]
             ldm = ld[(ld["data"] >= a_) & (ld["data"] <= b_)]
             em_and = ritmo_do_mes(p_, hoje) < 1
-            mensal.append({"mes": p_, "em_andamento": em_and, "metas": mm,
+            antes_inicio = r["inicio"] is not None and p_ < r["inicio"]
+            mensal.append({"mes": p_, "em_andamento": em_and, "metas": {k: None for k in mm} if antes_inicio else mm,
+                           "antes_inicio": antes_inicio,
                            "vendas": len(vdm), "faturamento": float(vdm["valor"].sum()) if len(vdm) else 0.0,
                            "visitas": len(ckm), "consorcio": int(csm["qt"].sum()) if len(csm) else 0,
                            "consorcio_valor": float(csm["valor"].sum()) if len(csm) else 0.0,
@@ -907,6 +930,10 @@ def calcular_com_historico(per, vendedores_cfg, cfg, vendas, consorcio, checkins
         if df is not None and len(df) and "vendedor" in df:
             for k, d in df.dropna(subset=["vendedor"]).groupby("vendedor")["data"].min().items():
                 ini_v[k] = min(ini_v.get(k, d), d)
+    for k, v in vendedores_cfg.items():          # início informado no cadastro manda
+        iv = inicio_de(v)
+        if iv is not None:
+            ini_v[k] = iv.start_time
     rec = recorrencia(series, ini_f, ini_v)
     atual = series[-1]
     if ini_per is not None and ini_per != per:      # período de 2+ meses ou acumulado do ano
