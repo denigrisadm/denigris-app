@@ -20,13 +20,14 @@ import perf_engine as pe
 import perf_pdf
 
 PERF_DIR = os.path.join("data", "performance")
-FONTES = {"vendas": "vendas.bin", "vendas_van": "vendas_van.bin", "leads": "leads.bin",
+FONTES = {"vendas": "vendas.bin", "leads": "leads.bin",
           "consorcio": "consorcio.xlsx", "checkins": "checkins.xlsx"}
 DESC = {"vendas": "Vendas Caminhão · DASHBOARD › FATURAMENTO", "vendas_van": "Vendas Van · MAPA DE VANS (uma aba por mês)",
         "leads": "Leads do SDR · Controle de Indicações › BASE_LEADS",
         "consorcio": "Consórcio · Excel da Mercabenco", "checkins": "Visitas · Atividades Registradas (CIMBB)"}
 FRASE_PADRAO = "“Os planos do diligente tendem à abundância.” — Provérbios 21:5"
-EQUIPES = ["Caminhão", "Van"]
+EQUIPE_APP = "Caminhão"     # este app cuida só da equipe de Caminhão (Van fica no app de Vans)
+EQUIPES = [EQUIPE_APP]
 
 
 # ═════════════════════════ armazenamento (local + GitHub) ═════════════════════════
@@ -163,7 +164,7 @@ def carregar_cfg(ctx):
         if chave and chave not in vend:
             vend[chave] = {"nome": nome_exib, "equipe": "Caminhão", "email": "", "ativo": True, "metas": {},
                            "aliases": pe.SEED_ALIASES.get(chave, [])}
-    for u in base_vans()["users"].values():
+    for u in []:                      # vendedores de Van ficam no app de Vans
         if u.get("perfil") != "vendedor":
             continue
         chave = pe.norm(u.get("consultor_key") or u.get("nome", ""))
@@ -276,9 +277,6 @@ def prontidao(per, fontes, meta):
     d = maxd("vendas")
     itens.append(("Vendas Caminhão", d is not None and d >= fim - pd.Timedelta(days=6),
                   f"última venda em {d:%d/%m}" if d is not None else "sem dados"))
-    d = maxd("vendas_van")
-    itens.append(("Vendas Van (Mapa de Vans)", d is not None and d >= fim - pd.Timedelta(days=6),
-                  f"última venda em {d:%d/%m}" if d is not None else "sem arquivo"))
     d = maxd("checkins")
     itens.append(("Check-ins", d is not None and d >= ult_util,
                   f"visitas até {d:%d/%m}" if d is not None else "sem arquivo"))
@@ -305,10 +303,6 @@ def _carteiras(ctx):
     if df_cart is not None:
         for k, g in df_cart.assign(_v=df_cart["VENDEDOR"].map(pe.norm)).groupby("_v"):
             out[k] = _set_cart(g)
-    bv = base_vans()
-    if bv["cart"] is not None:
-        for k, g in bv["cart"].groupby("_V"):
-            out.setdefault(k, set()).update(_set_cart(g))
     return out
 
 
@@ -320,11 +314,6 @@ def _acessos(ctx):
         if u.get("perfil") == "vendedor":
             k = pe.norm(u.get("consultor_key") or u.get("nome", ""))
             out.setdefault(k, []).extend([x for x in (ult.get(login), u.get("ultimo_acesso")) if x])
-    bv = base_vans()
-    for login, u in bv["users"].items():
-        if u.get("perfil") == "vendedor":
-            k = pe.norm(u.get("consultor_key") or u.get("nome", ""))
-            out.setdefault(k, []).extend([x for x in (bv["ultimo"].get(login), u.get("ultimo_acesso")) if x])
     return out
 
 
@@ -368,22 +357,20 @@ def calcular_tudo(ctx, cfg, per, ini_per=None):
     cache = st.session_state.setdefault("_perf_calc", {})
     if sig in cache:
         return cache[sig], fontes, meta
-    R = pe.ResolvedorNomes(cfg["vendedores"])
+    vend_cfg = {k: v for k, v in cfg["vendedores"].items() if v.get("equipe", EQUIPE_APP) == EQUIPE_APP}
+    R = pe.ResolvedorNomes(vend_cfg)
     vendas = fontes["vendas"][0]
-    if fontes["vendas_van"][0] is not None:
-        vendas = pd.concat([vendas, fontes["vendas_van"][0]]) if vendas is not None else fontes["vendas_van"][0]
     vendas = pe.aplicar_resolvedor(vendas, "vendedor_bruto", R, "codigo")
     cons = pe.aplicar_resolvedor(fontes["consorcio"][0], "vendedor_bruto", R)
     ck = pe.aplicar_resolvedor(fontes["checkins"][0], "vendedor_bruto", R)
     ld = pe.aplicar_resolvedor(fontes["leads"][0], "consultor_bruto", R)
-    sem_vendas = () if fontes["vendas_van"][0] is not None else ("Van",)
-    res = pe.calcular_com_historico(per, cfg["vendedores"], cfg, vendas, cons, ck, ld, carteiras=_carteiras(ctx),
+    sem_vendas = ()
+    res = pe.calcular_com_historico(per, vend_cfg, cfg, vendas, cons, ck, ld, carteiras=_carteiras(ctx),
                                     acessos=_acessos(ctx), equipes_sem_vendas=sem_vendas, ini_per=ini_per)
     erros = []
     for chave, r in res.items():
         try:
-            fn = _mercado_van if r["equipe"] == "Van" else _mercado_caminhao
-            r["mercado"] = fn(ctx, chave, per, frozenset(r["visitados_90d"]), ini_per)
+            r["mercado"] = _mercado_caminhao(ctx, chave, per, frozenset(r["visitados_90d"]), ini_per)
         except Exception as e:
             r["mercado"] = None
             erros.append(f"Mercado {r['nome']}: {e}")
@@ -616,7 +603,7 @@ def _tabela_equipe(rs):
         ic = lambda k: _IC[r["status"][k][0]]
         sin = (r.get("recorrencia") or {}).get("sinais", [])
         d = r.get("dias_sem_acesso")
-        linhas.append({"Equipe": r["equipe"], "#": r.get("posicao"), "Vendedor": r["nome"], "% Metas": r["nota"], "Faturamento": pe.brl(r["faturamento"]),
+        linhas.append({"#": r.get("posicao"), "Vendedor": r["nome"], "% Metas": r["nota"], "Faturamento": pe.brl(r["faturamento"]),
                        "Vendas": f"{ic('vendas')} {r['vendas']}/{r['metas'].get('vendas') or '—'}",
                        "Visitas": f"{ic('visitas')} {r['visitas']}/{r['metas'].get('visitas') or '—'}",
                        "Prospecção": f"{ic('prospeccao')} {r['prospeccao']}/{r['metas'].get('prospeccao') or '—'}",
@@ -638,7 +625,7 @@ def _pdf(r, fotos, cfg):
 
 def render(ctx):
     st.markdown("""<div class="page-header"><h1>🏁 Performance</h1>
-    <p>Caminhão e Van · nota do mês, sinais de alerta, PDF e e-mail de cada vendedor</p></div>""", unsafe_allow_html=True)
+    <p>Equipe Caminhão · meta x realizado, sinais de alerta, PDF e e-mail de cada vendedor</p></div>""", unsafe_allow_html=True)
     cfg = carregar_cfg(ctx)
     fotos = carregar_fotos()
     gestor = ctx["perfil"] in ("gestor", "gerente")
@@ -653,12 +640,18 @@ def render(ctx):
     hoje = pd.Period(_dt.date.today(), freq="M")
     opcoes = [hoje - i for i in range(0, 18)]
     padrao = hoje - 1 if _dt.date.today().day <= 20 else hoje
-    c1, c2, c3, c4 = st.columns([1.2, 1.4, 1.1, 2])
-    per = c1.selectbox("Mês de referência", opcoes, index=opcoes.index(padrao), format_func=_mes_label, key="perf_mes")
-    modo = c2.selectbox("Período", ["1 mês", "2 meses", "Acumulado do ano"], key="perf_modo",
-                        help="1 mês = só o mês escolhido · 2 meses = o mês escolhido e o anterior · Acumulado = de janeiro até o mês escolhido")
-    ini_per = per if modo == "1 mês" else (per - 1 if modo == "2 meses" else pd.Period(year=per.year, month=1, freq="M"))
-    equipe = c3.selectbox("Equipe", ["Caminhão", "Van", "Todas"], key="perf_eq") if gestor else "Todas"
+    c1, c2, c3, c4 = st.columns([0.9, 1.3, 1.5, 2.3])
+    anos = list(range(hoje.year, 2023, -1))
+    ano = c1.selectbox("Ano", anos, index=anos.index(padrao.year), key="perf_ano")
+    meses = list(range(1, (hoje.month if ano == hoje.year else 12) + 1))
+    mes_pad = padrao.month if ano == padrao.year else meses[-1]
+    mes = c2.selectbox("Mês", meses, index=meses.index(mes_pad) if mes_pad in meses else len(meses) - 1,
+                       format_func=lambda m: pe.MESES[m], key=f"perf_mes_{ano}")
+    per = pd.Period(year=ano, month=mes, freq="M")
+    modo = c3.selectbox("Período", ["Só o mês", "Últimos 2 meses", "Acumulado do ano"], key="perf_modo",
+                        help="Só o mês = o mês escolhido · Últimos 2 meses = o mês escolhido e o anterior · Acumulado = de janeiro até o mês escolhido")
+    ini_per = per if modo == "Só o mês" else (per - 1 if modo == "Últimos 2 meses" else pd.Period(year=per.year, month=1, freq="M"))
+    equipe = EQUIPE_APP
 
     snap = ler_fechamento(per) if ini_per == per else None
     if snap is not None and not st.session_state.get(f"perf_live_{per}"):
@@ -668,7 +661,7 @@ def render(ctx):
         c4.markdown(f"<div style='padding-top:30px;font-size:13px'>{'✅' if snap['status'] == 'final' else '⏳'} "
                     f"<b>Fechamento {snap['status']}</b> · apurado em {data_apuracao}</div>", unsafe_allow_html=True)
     else:
-        with st.spinner("Cruzando vendas, consórcio, visitas, leads e emplacamentos das duas equipes…"):
+        with st.spinner("Cruzando vendas, consórcio, visitas, leads e emplacamentos…"):
             calc_info, fontes, meta = calcular_tudo(ctx, cfg, per, ini_per)
         res = calc_info["res"]
         data_apuracao = _dt.date.today().strftime("%d/%m/%Y")
@@ -690,8 +683,6 @@ def render(ctx):
                    + (f" Falta: {', '.join(fech['faltando'])}." if fech.get("faltando") else ""))
     if calc_info["erros"]:
         st.caption("⚠️ " + " · ".join(calc_info["erros"][:3]))
-    if "Van" in calc_info.get("sem_vendas", ()) and equipe in ("Van", "Todas"):
-        st.caption("ℹ️ Vendas da equipe Van ainda sem fonte: o indicador de vendas da Van fica fora da nota até a fonte ser enviada em 📥 Fontes.")
 
     aba_p, aba_h, aba_e, aba_c, aba_f = st.tabs(["📊 Painel", "📈 Mês a mês", "✉️ Envio", "👥 Cadastro e metas", "📥 Fontes e fechamento"])
     rs = _filtra(res, equipe)
@@ -711,13 +702,13 @@ def render(ctx):
                 z = io.BytesIO()
                 with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
                     for r in rs:
-                        zf.writestr(f"{r['equipe']}/{_nome_arq(r, 'pdf')}", _pdf(r, fotos, cfg))
+                        zf.writestr(_nome_arq(r, "pdf"), _pdf(r, fotos, cfg))
                 st.session_state["perf_zip"] = (f"{ini_per}{per}", equipe, z.getvalue())
             zp = st.session_state.get("perf_zip")
             if zp and zp[:2] == (f"{ini_per}{per}", equipe):
                 bc[-1].download_button("⬇️ Baixar ZIP", zp[2], file_name=f"Performance {per} {equipe}.zip", mime="application/zip", use_container_width=True)
             st.markdown('<div class="sec-title">Vendedor</div>', unsafe_allow_html=True)
-            nomes = {f"{r['nome']} · {r['equipe']}": r["chave"] for r in rs}
+            nomes = {r["nome"]: r["chave"] for r in rs}
             sel = st.selectbox("Vendedor", list(nomes), key="perf_vsel", label_visibility="collapsed")
             r = res[nomes[sel]]
             _preview(r)
@@ -729,14 +720,14 @@ def render(ctx):
         linhas, linhas_s = [], []
         fmt = lambda n: "" if n < 2 else (f"🔴 {n}" if n >= 3 else f"🟠 {n}")
         for r in rs:
-            l = {"Equipe": r["equipe"], "Vendedor": r["nome"]}
+            l = {"Vendedor": r["nome"]}
             for h in r.get("historico", []):
                 p_ = pd.Period(h["mes"], freq="M")
                 l[f"{pe.MESES_CURTO[p_.month]}/{str(p_.year)[2:]}"] = h["nota"]
             linhas.append(l)
             seq = (r.get("recorrencia") or {}).get("seq", {})
             d = r.get("dias_sem_acesso")
-            linhas_s.append({"Equipe": r["equipe"], "Vendedor": r["nome"], "Vendas": fmt(seq.get("vendas", 0)), "Visitas": fmt(seq.get("visitas", 0)),
+            linhas_s.append({"Vendedor": r["nome"], "Vendas": fmt(seq.get("vendas", 0)), "Visitas": fmt(seq.get("visitas", 0)),
                              "Consórcio": fmt(seq.get("consorcio", 0)), "Prospecção": fmt(seq.get("prospeccao", 0)),
                              "Check-in s/ CNPJ": fmt(seq.get("checkin", 0)),
                              "Dias sem app": "" if d is None or d < 30 else ("sem acesso" if d >= 999 else str(d))})
@@ -775,7 +766,7 @@ def render(ctx):
         for r in rs:
             g = gestor_da_equipe(cfg, r["equipe"])
             a, b, c = st.columns([3, 1.3, 1.3])
-            a.markdown(f"**{r['nome']}** · {r['equipe']} · {r['nota']}% das metas  \n"
+            a.markdown(f"**{r['nome']}** · {r['nota']}% das metas  \n"
                        f"<span style='color:#86868b;font-size:13px'>Para: {r.get('email') or '— sem e-mail —'} · Cc: {g.get('gestor_email') or g.get('gestor_nome') or '—'}</span>",
                        unsafe_allow_html=True)
             chave_b = f"perf_emlb_{r['chave']}"
@@ -808,7 +799,9 @@ def render(ctx):
         ed_eq = st.data_editor(pd.DataFrame(eqs_cfg), hide_index=True, use_container_width=True, disabled=["Equipe"], key="perf_eqcfg")
         st.markdown("**Vendedores** — meta em branco usa a da equipe. Apelidos ligam as grafias das planilhas ao vendedor.")
         linhas = []
-        for k, v in sorted(cfg["vendedores"].items(), key=lambda x: (x[1].get("equipe", ""), x[1].get("nome", x[0]))):
+        for k, v in sorted(cfg["vendedores"].items(), key=lambda x: x[1].get("nome", x[0])):
+            if v.get("equipe", EQUIPE_APP) != EQUIPE_APP:
+                continue
             mt = v.get("metas") or {}
             linhas.append({"chave": k, "Nome": v.get("nome", k), "Equipe": v.get("equipe", "Caminhão"), "E-mail": v.get("email", ""),
                            "Ativo": v.get("ativo", True), "Meta vendas": mt.get("vendas"), "Meta visitas": mt.get("visitas"),
@@ -817,7 +810,7 @@ def render(ctx):
         ed = st.data_editor(pd.DataFrame(linhas), hide_index=True, use_container_width=True, num_rows="dynamic", key="perf_cad",
                             disabled=["Foto"], column_config={
                                 "chave": st.column_config.TextColumn("Chave (nome nas planilhas do app)"),
-                                "Equipe": st.column_config.SelectboxColumn(options=["Caminhão", "Van", "Seminovos", "Outra"]),
+                                "Equipe": st.column_config.SelectboxColumn(options=["Caminhão", "Seminovos", "Outra"]),
                                 **{c_: st.column_config.NumberColumn(min_value=0, step=1) for c_ in ["Meta vendas", "Meta visitas", "Meta consórcio", "Meta prospecção"]}})
         w1 = st.slider("Peso do esforço na nota (o resto é resultado)", 0, 100, int(cfg["pesos"]["esforco_na_nota"]), 5, key="perf_w")
         frase = st.text_input("Frase no rodapé do PDF e do e-mail", cfg.get("frase", FRASE_PADRAO), key="perf_frase")
@@ -827,7 +820,7 @@ def render(ctx):
                 cfg["equipes"][l["Equipe"]] = {"gestor_nome": l["Gestor"] or "", "gestor_email": (l["E-mail do gestor"] or "").strip()}
                 cfg["metas_equipe"][l["Equipe"]] = {k_: num(l[c_]) or 0 for k_, c_ in
                                                     [("vendas", "Vendas"), ("visitas", "Visitas"), ("consorcio", "Consórcio"), ("prospeccao", "Prospecção")]}
-            novos = {}
+            novos = {k: v for k, v in cfg["vendedores"].items() if v.get("equipe", EQUIPE_APP) != EQUIPE_APP}
             for _, l in ed.iterrows():
                 k = pe.norm(l["chave"]) if str(l.get("chave") or "").strip() else ""
                 if not k:
@@ -843,10 +836,11 @@ def render(ctx):
             st.success("Cadastro salvo.") if ok else st.warning(err)
             st.rerun()
 
-        st.markdown("**Foto do vendedor** (para Caminhão, também dá em Admin › Usuários)")
+        st.markdown("**Foto do vendedor** (também dá em Admin › Usuários)")
         f1, f2 = st.columns([1, 2])
-        quem = f1.selectbox("Vendedor", sorted(cfg["vendedores"], key=lambda k: (cfg["vendedores"][k].get("equipe", ""), cfg["vendedores"][k].get("nome", k))),
-                            format_func=lambda k: f"{cfg['vendedores'][k].get('nome', k)} · {cfg['vendedores'][k].get('equipe', '')}", key="perf_foto_v")
+        quem = f1.selectbox("Vendedor", sorted([k for k, v in cfg["vendedores"].items() if v.get("equipe", EQUIPE_APP) == EQUIPE_APP],
+                                               key=lambda k: cfg["vendedores"][k].get("nome", k)),
+                            format_func=lambda k: cfg["vendedores"][k].get("nome", k), key="perf_foto_v")
         arq = f2.file_uploader("Foto (JPG/PNG). Retrato vertical é cortado no rosto automaticamente.", type=["jpg", "jpeg", "png"], key="perf_foto_up")
         if arq is not None and st.button("Salvar foto"):
             ok, err = salvar_foto(ctx, quem, arq)
@@ -890,18 +884,14 @@ def render(ctx):
             ok = df is not None
             st.markdown(f"{'🟢' if ok else '⚪'} **{DESC[tipo]}** — " + (f"{len(df):,} linhas · {origem}".replace(",", ".") if ok else "sem dados")
                         + (f"  \n⚠️ {erro}" if erro else ""))
-        bv = base_vans()
-        st.markdown(f"{'🟢' if bv['emp'] is not None else '🔴'} **Emplacamentos Van (app de Vans)** — "
-                    + (f"{len(bv['emp']):,} registros, até {bv['emp']['Data emplacamento'].max():%d/%m/%Y}".replace(",", ".") if bv["emp"] is not None else bv["erro"]))
         if ctx.get("df_emp") is not None:
             st.markdown(f"🟢 **Emplacamentos Caminhão** — {len(ctx['df_emp']):,} registros, até {ctx['df_emp']['Data emplacamento'].max():%d/%m/%Y}".replace(",", "."))
 
         st.markdown('<div class="sec-title">Enviar arquivos do mês</div>', unsafe_allow_html=True)
-        st.caption("Todo mês: consórcio, check-ins e o Mapa de Vans (arquivos acumulados, substituem os anteriores). No consórcio, o ano vem do nome do arquivo, porque o cabeçalho da Mercabenco vem com 2025.")
-        u1, u2, u3 = st.columns(3)
+        st.caption("Todo mês: consórcio e check-ins (arquivos acumulados, substituem os anteriores). No consórcio, o ano vem do nome do arquivo, porque o cabeçalho da Mercabenco vem com 2025.")
+        u1, u2 = st.columns(2)
         up = {"consorcio": u1.file_uploader("Consórcio (Mercabenco)", type=["xlsx"], key="perf_up_cons"),
               "checkins": u2.file_uploader("Check-ins (Atividades Registradas)", type=["xlsx"], key="perf_up_ck")}
-        up["vendas_van"] = u3.file_uploader("Vendas Van (MAPA DE VANS)", type=["xlsx"], key="perf_up_vv")
         with st.expander("Vendas e leads de caminhão por arquivo (enquanto o Google Sheets não estiver conectado)"):
             v1, v2 = st.columns(2)
             up["vendas"] = v1.file_uploader("DASHBOARD (xlsx)", type=["xlsx", "csv"], key="perf_up_v")
