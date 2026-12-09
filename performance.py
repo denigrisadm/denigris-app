@@ -582,9 +582,7 @@ def _preview(r):
 <div style="font-size:11px;letter-spacing:1px;color:#a1a1a6">METAS ATINGIDAS{' (PROJEÇÃO)' if r['ritmo'] < 1 else ''}</div>
 <div style="font-size:64px;font-weight:700;line-height:1">{r['nota']}%</div>
 <div style="font-size:13px;color:#c7c7cc;margin-top:6px">{perf_pdf.rotulo_periodo(r)} · faturamento {pe.brl(r['faturamento'])}</div>
-<div style="font-size:13px;color:#c7c7cc;margin-top:8px">Esforço {r['esforco']} · Resultado {r['resultado']}</div>
-<div style="font-size:15px;font-weight:600;margin-top:12px">{r['quadrante'][0]}</div>
-<div style="font-size:12px;color:#c7c7cc">{r['quadrante'][1]}</div></div>""", unsafe_allow_html=True)
+</div>""", unsafe_allow_html=True)
     with c2:
         m = r["metas"]
         a, b = st.columns(2)

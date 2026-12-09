@@ -416,6 +416,15 @@ def metas_de(v, cfg):
 
 def calcular(per, vendedores_cfg, cfg, vendas, consorcio, checkins, leads, mercado=None,
              carteiras=None, hoje=None, acessos=None, com_diagnostico=True, equipes_sem_vendas=(), ini_per=None):
+    # Fonte que ainda não chegou = indicador "sem dados" (fora da nota e dos alertas), nunca "abaixo da meta".
+    vazio = lambda df: df is None or len(df) == 0
+    sem_dados = set()
+    if vazio(checkins):
+        sem_dados |= {"visitas", "prospeccao"}
+    if vazio(consorcio):
+        sem_dados.add("consorcio")
+    if vazio(vendas):
+        sem_dados.add("vendas")
     """Devolve {chave: resultado} para o mês `per`.
     mercado: {chave: dict} (de calcular_mercado no app); carteiras: {chave: set(cnpj)}."""
     pesos, metas_pad = cfg["pesos"], cfg["metas_padrao"]
@@ -431,9 +440,10 @@ def calcular(per, vendedores_cfg, cfg, vendas, consorcio, checkins, leads, merca
         if not v.get("ativo", True):
             continue
         metas = metas_de(v, cfg)
-        sem_fonte_vendas = v.get("equipe", "Caminhão") in equipes_sem_vendas
+        sem_fonte_vendas = v.get("equipe", "Caminhão") in equipes_sem_vendas or "vendas" in sem_dados
         if sem_fonte_vendas:
             metas = {**metas, "vendas": None}
+        metas = {k: (None if k in sem_dados else x) for k, x in metas.items()}
         r = {"chave": chave, "nome": v.get("nome") or chave.title(), "equipe": v.get("equipe", "Caminhão"),
              "email": v.get("email", ""), "periodo": per, "periodo_ini": ini_per, "n_meses": n_meses, "ritmo": ritmo,
              "metas_mes": dict(metas), "metas": {k: (x * n_meses if x else x) for k, x in metas.items()}}
@@ -525,7 +535,10 @@ def calcular(per, vendedores_cfg, cfg, vendas, consorcio, checkins, leads, merca
         r["nota"] = int(round(min(100, (r["esforco"] * w + r["resultado"] * (1 - w)) * fator)))
         r["status"] = {k: _status(r[k], metas.get(k), ritmo) for k in ("vendas", "visitas", "consorcio", "prospeccao")}
         r["sem_fonte_vendas"] = sem_fonte_vendas
-        if sem_fonte_vendas:
+        r["sem_dados"] = sorted(sem_dados)
+        for k in sem_dados:
+            r["status"][k] = ("info", "Sem dados ainda")
+        if sem_fonte_vendas and "vendas" not in sem_dados:
             r["status"]["vendas"] = ("info", "Sem fonte de vendas")
         r["quadrante"] = _quadrante(r["esforco"] * fator, r["resultado"] * fator)
         res[chave] = r
@@ -574,6 +587,8 @@ def recorrencia(series, inicio_fonte=None, inicio_vendedor=None):
                     break
                 ini_m = x["periodo"].start_time
                 lim = (inicio_fonte or {}).get(ind)
+                if inicio_fonte is not None and lim is None:
+                    break                      # fonte ainda não enviada: não há sequência a contar
                 if lim is not None and ini_m < lim:
                     break                      # antes da fonte existir não há como dizer
                 lv = (inicio_vendedor or {}).get(chave)
@@ -819,7 +834,7 @@ def calcular_com_historico(per, vendedores_cfg, cfg, vendas, consorcio, checkins
                        equipes_sem_vendas=equipes_sem_vendas)
               for i in range(n - 1, -1, -1)]
     def _ini(df, col="data"):
-        return df[col].min() if df is not None and len(df) else None
+        return df[col].min() if df is not None and len(df) and col in df else None
     ck_ini = _ini(checkins)
     cs_ini = pd.Timestamp(year=consorcio["mes"].min().year, month=1, day=1) if consorcio is not None and len(consorcio) else None
     ini_f = {"vendas": _ini(vendas), "visitas": ck_ini, "checkin": ck_ini, "consorcio": cs_ini,
