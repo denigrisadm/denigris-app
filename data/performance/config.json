@@ -29,7 +29,7 @@
   "equipes": {
     "Caminhão": {
       "gestor_nome": "Wagner Marcelino",
-      "gestor_email": ""
+      "gestor_email": "marcelino@denigris.com.br"
     },
     "Van": {
       "gestor_nome": "Nina (Aparecida Barbato)",
@@ -57,7 +57,12 @@
       "equipe": "Caminhão",
       "email": "carlos.alberto@denigris.com.br",
       "ativo": true,
-      "metas": {},
+      "metas": {
+        "vendas": null,
+        "visitas": null,
+        "consorcio": null,
+        "prospeccao": null
+      },
       "aliases": [
         "CARLOS ALBERTO",
         "CARLOS FERREIRA",
@@ -70,7 +75,12 @@
       "equipe": "Caminhão",
       "email": "",
       "ativo": true,
-      "metas": {},
+      "metas": {
+        "vendas": null,
+        "visitas": null,
+        "consorcio": null,
+        "prospeccao": null
+      },
       "aliases": [
         "EGARBIM"
       ]
@@ -80,7 +90,12 @@
       "equipe": "Caminhão",
       "email": "francisco.andrade@denigris.com.br",
       "ativo": true,
-      "metas": {},
+      "metas": {
+        "vendas": null,
+        "visitas": null,
+        "consorcio": null,
+        "prospeccao": null
+      },
       "aliases": [
         "FRANCISCO ANDRADE",
         "FRANCISCO DE ANDRADE",
@@ -92,7 +107,12 @@
       "equipe": "Caminhão",
       "email": "gladston.barbosa@denigris.com.br",
       "ativo": true,
-      "metas": {},
+      "metas": {
+        "vendas": null,
+        "visitas": null,
+        "consorcio": null,
+        "prospeccao": null
+      },
       "aliases": [
         "GLADSTON DE ARAUJO",
         "GLADSTON BRABOSA",
@@ -105,7 +125,12 @@
       "equipe": "Caminhão",
       "email": "janaina.broglio@denigris.com.br",
       "ativo": true,
-      "metas": {},
+      "metas": {
+        "vendas": null,
+        "visitas": null,
+        "consorcio": null,
+        "prospeccao": null
+      },
       "aliases": [
         "JBROGLIO"
       ]
@@ -115,7 +140,12 @@
       "equipe": "Caminhão",
       "email": "leonardo.carneiro@denigris.com.br",
       "ativo": true,
-      "metas": {},
+      "metas": {
+        "vendas": null,
+        "visitas": null,
+        "consorcio": null,
+        "prospeccao": null
+      },
       "aliases": [
         "LEONARDO NETTO",
         "LCARNEIRO"
@@ -126,7 +156,12 @@
       "equipe": "Caminhão",
       "email": "paulo.lameu@denigris.com.br",
       "ativo": true,
-      "metas": {},
+      "metas": {
+        "vendas": null,
+        "visitas": null,
+        "consorcio": null,
+        "prospeccao": null
+      },
       "aliases": [
         "PAULO LAMEU",
         "PLAMEU"
@@ -137,7 +172,12 @@
       "equipe": "Caminhão",
       "email": "regiane.inamorato@denigris.com.br",
       "ativo": true,
-      "metas": {},
+      "metas": {
+        "vendas": null,
+        "visitas": null,
+        "consorcio": null,
+        "prospeccao": null
+      },
       "aliases": [
         "RINAMORATO"
       ]
@@ -146,8 +186,13 @@
       "nome": "Rosangela Caetano",
       "equipe": "Caminhão",
       "email": "",
-      "ativo": true,
-      "metas": {},
+      "ativo": false,
+      "metas": {
+        "vendas": null,
+        "visitas": null,
+        "consorcio": null,
+        "prospeccao": null
+      },
       "aliases": [
         "RCAETANO"
       ]
@@ -157,7 +202,12 @@
       "equipe": "Caminhão",
       "email": "simone.tauber@denigris.com.br",
       "ativo": true,
-      "metas": {},
+      "metas": {
+        "vendas": null,
+        "visitas": null,
+        "consorcio": null,
+        "prospeccao": null
+      },
       "aliases": []
     },
     "SUZAN ODA": {
@@ -165,7 +215,12 @@
       "equipe": "Caminhão",
       "email": "suzan.oda@denigris.com.br",
       "ativo": true,
-      "metas": {},
+      "metas": {
+        "vendas": null,
+        "visitas": null,
+        "consorcio": null,
+        "prospeccao": null
+      },
       "aliases": [
         "SUSAN MARY",
         "SODA",
@@ -176,13 +231,18 @@
       "nome": "Valmir De Oliveira",
       "equipe": "Caminhão",
       "email": "",
-      "ativo": true,
-      "metas": {},
+      "ativo": false,
+      "metas": {
+        "vendas": null,
+        "visitas": null,
+        "consorcio": null,
+        "prospeccao": null
+      },
       "aliases": [
         "VALMIR OLIVEIRA",
         "VOLIVEIRA"
       ]
     }
   },
-  "frase": "“Os planos do diligente tendem à abundância.” — Provérbios 21:5"
+  "frase": "Bora pra cima"
 }
