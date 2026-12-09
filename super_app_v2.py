@@ -3528,9 +3528,9 @@ df_emp = aplicar_responsaveis(df_emp, df_area, df_cart)
 df_emp = aplicar_vendas_comercial(df_emp)
 df_emp, df_cart = aplicar_exclusoes(df_emp, df_cart, perfil)
 
-PAGINAS_GESTOR  = [("busca","🔍","Busca"),("emplacamentos","📍","Emplacam."),("carteira","📋","Carteira"),("gestao","📈","Gestão"),("oportunidades","🎯","Oportun."),("vendedor360","🧭","Vend. 360"),("mapa","🗺️","Mapa"),("assistente_ia","🤖","Assistente IA"),("admin","⚙️","Admin")]
-PAGINAS_GERENTE = [("busca","🔍","Busca"),("emplacamentos","📍","Emplacam."),("carteira","📋","Carteira"),("gestao","📈","Gestão"),("oportunidades","🎯","Oportun."),("vendedor360","🧭","Vend. 360"),("mapa","🗺️","Mapa"),("assistente_ia","🤖","Assistente IA")]
-PAGINAS_VEND    = [("busca","🔍","Busca"),("emplacamentos","📍","Emplacam."),("carteira","📋","Carteira"),("oportunidades","🎯","Oportun."),("vendedor360","🧭","Vend. 360"),("mapa","🗺️","Mapa"),("assistente_ia","🤖","Assistente IA")]
+PAGINAS_GESTOR  = [("busca","🔍","Busca"),("emplacamentos","📍","Emplacam."),("carteira","📋","Carteira"),("gestao","📈","Gestão"),("oportunidades","🎯","Oportun."),("vendedor360","🧭","Vend. 360"),("performance","🏁","Performance"),("mapa","🗺️","Mapa"),("assistente_ia","🤖","Assistente IA"),("admin","⚙️","Admin")]
+PAGINAS_GERENTE = [("busca","🔍","Busca"),("emplacamentos","📍","Emplacam."),("carteira","📋","Carteira"),("gestao","📈","Gestão"),("oportunidades","🎯","Oportun."),("vendedor360","🧭","Vend. 360"),("performance","🏁","Performance"),("mapa","🗺️","Mapa"),("assistente_ia","🤖","Assistente IA")]
+PAGINAS_VEND    = [("busca","🔍","Busca"),("emplacamentos","📍","Emplacam."),("carteira","📋","Carteira"),("oportunidades","🎯","Oportun."),("vendedor360","🧭","Vend. 360"),("performance","🏁","Performance"),("mapa","🗺️","Mapa"),("assistente_ia","🤖","Assistente IA")]
 
 if perfil == "gestor": PAGINAS = PAGINAS_GESTOR
 elif perfil == "gerente": PAGINAS = PAGINAS_GERENTE
@@ -3607,6 +3607,21 @@ with _nav_c1:
 with _nav_c2:
     with st.container(key="btn_sair"):
         st.button("Sair", key="sair", on_click=_sair, type="secondary", help="Encerrar sessão")
+
+def _ctx_performance():
+    """Dados e funções que a aba Performance (performance.py) usa."""
+    try:
+        _ult = dict(_acessos_store().get("ultimo", {}))
+    except Exception:
+        _ult = {}
+    return {
+        "perfil": perfil, "cons_key": cons_key, "nome": nome,
+        "df_emp": df_emp, "df_area": df_area, "df_cart": df_cart,
+        "get_munic_area": get_munic_area, "emp_da_area": emp_da_area, "is_denigris": is_denigris,
+        "norm_str_series": norm_str_series, "gh_put_grande": _gh_put_grande,
+        "lista_vendedores": lambda: lista_vendedores_disponiveis(df_area, df_cart),
+        "users": st.session_state.users_db or {}, "acessos_ultimo": _ult,
+    }
 
 # ════════════════════════════════════════════════════════════════
 # CONTEÚDO
@@ -5700,6 +5715,13 @@ elif pagina == "vendedor360":
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# PÁGINA: PERFORMANCE (módulo performance.py)
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+elif pagina == "performance":
+    import performance as _perf
+    _perf.render(_ctx_performance())
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # PÁGINA: ADMIN
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 elif pagina == "admin":
@@ -5809,6 +5831,12 @@ elif pagina == "admin":
             st.markdown('<div style="background:#fff0f0;border-left:4px solid #c0392b;padding:10px 14px;border-radius:8px;margin-bottom:10px;font-size:12px;">🔴 <strong>GitHub não configurado.</strong> Usuários só persistem até o próximo reboot. Configure <code>GH_TOKEN</code>, <code>GH_REPO</code> e <code>GH_BRANCH</code> nos Secrets do Streamlit Cloud (Settings → Secrets).</div>', unsafe_allow_html=True)
 
         painel_acessos(USERS)
+
+        try:
+            import performance as _perf
+            _perf.admin_fotos(_ctx_performance())
+        except Exception as _e_fotos:
+            st.caption(f"⚠️ Fotos dos vendedores indisponíveis: {_e_fotos}")
 
         st.markdown('<div class="sec-title">➕ Criar / Editar Usuário</div>', unsafe_allow_html=True)
 
